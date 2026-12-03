@@ -19,7 +19,8 @@ Todo en la misma WiFi (hotspot del móvil o router propio). Detalle y motivos: [
 
 - **Plan por etapas:** [Plan/Plan.md](Plan/Plan.md) (cada etapa en `Plan/etapaNN-descripcion/` con su código y su GUIA.md)
 - **Lista de compra:** [Plan/etapa01-organizacion-y-compras/COMPRAS.md](Plan/etapa01-organizacion-y-compras/COMPRAS.md)
-- **Etapa 2, validación de tecnologías:** [Plan/etapa02-validacion-de-tecnologias/GUIA.md](Plan/etapa02-validacion-de-tecnologias/GUIA.md) (01 y 03-09 superadas; pendiente la 02)
+- **Etapa 2, validación de tecnologías:** [Plan/etapa02-validacion-de-tecnologias/GUIA.md](Plan/etapa02-validacion-de-tecnologias/GUIA.md) (01-09 superadas)
+- **Etapa 3, puntería con IMU (ahora):** [Plan/etapa03-punteria-con-imu/GUIA.md](Plan/etapa03-punteria-con-imu/GUIA.md) (conexionado de los mandos y 4 pruebas)
 
 ## Estructura
 | Carpeta | Contenido |

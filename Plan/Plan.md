@@ -6,7 +6,7 @@ Código en casa, pruebas en el laboratorio con sus ESP32-C3.
 **Arquitectura:** ver [ARQUITECTURA.md](ARQUITECTURA.md) (decisión del 2026-11-23: el juego corre en la base; Node-RED para dashboard y BD).
 
 Cada etapa tiene su carpeta `etapaN/` con su código y una **GUIA.md** detallada (qué hacer y cómo probarlo).
-Estado de las guías: **etapa 1** en curso · **etapa 2** completa (código + guía) · **etapas 3-12** borradores pendientes de revisar.
+Estado de las guías: **etapa 1** en curso · **etapa 2** completa y superada (01-09) · **etapa 3** código + guía completos, pruebas en placa pendientes · **etapas 4-12** borradores pendientes de revisar.
 
 Leyenda: ✅ hecho · ⬜ pendiente · 🟢 se puede hacer **sin los sensores** · 🔴 necesita los sensores · 🔀 se puede repartir entre los 3
 
@@ -69,19 +69,16 @@ Pruebas pequeñas e independientes, cada una en su carpeta dentro de `etapa02-va
 
 **Hecho cuando:** cada prueba funciona sola y queda documentada.
 
-## Etapa 3 — Prototipo de puntería con IMU 🔴
-📁 Carpeta y guía: [etapa03-punteria-con-imu/GUIA.md](etapa03-punteria-con-imu/GUIA.md)
-- ⬜ Leer el MPU6050 (cazador y pájaro) con el DMP → implementar `SENSOR_REAL`
-- ⬜ Orientación estable: cuaternión/ángulos; medir la **deriva** en 5-10 min
-- ⬜ Calibración: apuntar al centro + botón; botón de recentrar
-- ⬜ Comprobar que la **vibración del motor no estropea la lectura** de la IMU
-- ⬜ Página web mínima: un punto que sigue a la mano (cazador) y un avión que se inclina (pájaro)
+## Etapa 3 — Prototipo de puntería con IMU 🔴 (componentes ya recibidos)
+📁 Carpeta y guía: [etapa03-punteria-con-imu/GUIA.md](etapa03-punteria-con-imu/GUIA.md) · **código completo, pruebas en placa pendientes**
+- ⬜ **Conexionado** de cada mando: MPU6050 (SDA 6, SCL 7), vibración (GPIO5), gatillo (GPIO4)
+- ⬜ 01 Escáner I2C: cableado y `WHO_AM_I` de cada IMU
+- ⬜ 02 Lectura con DMP: calibración guardada en la flash, **deriva del yaw** en 10 min, efecto del motor
+- ⬜ 03 Vibración + gatillo: patrones del juego (tarea FreeRTOS) y antirrebote
+- ⬜ 04 Mando real → base (prueba 09) → web: el cursor y el avión siguen a la mano; recentrado con el gatillo
 
 **Hecho cuando:** el cursor sigue bien a la mano y la deriva es aceptable con recentrado.
-⚠️ Es el **mayor riesgo técnico**: se hace en cuanto lleguen los sensores; si falla, se replantea.
-
-**Preparable antes de que lleguen (🟢):** instalar la librería del MPU6050, leer su documentación,
-dejar escrito el código de lectura y el de calibración, y la página web con el mando virtual.
+⚠️ Es el **mayor riesgo técnico**: si la deriva fuera inaceptable, se replantea antes de seguir.
 
 ## Etapa 4 — Firmware común de los nodos 🟢 🔀
 📁 Carpeta y guía: [etapa04-firmware-comun/GUIA.md](etapa04-firmware-comun/GUIA.md)
