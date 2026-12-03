@@ -252,10 +252,10 @@ el centro se ha ido ≲ 3-5°, y la vibración no hace saltar el cursor.
 
 | Dato | Cazador | Pájaro | Repuesto |
 |---|---|---|---|
-| `WHO_AM_I` (01) | | | |
-| Offsets guardados con `a` (02) | sí / no | sí / no | — |
-| Tiempo de asentamiento del yaw (02) | s | s | — |
-| **Deriva del yaw**, 10 min quieto (02) | °/min | °/min | — |
+| `WHO_AM_I` (01) | `0x68` (MPU6050 auténtico) | | |
+| Offsets guardados con `a` (02) | sí (acel −1054 −1939 3384 · giro 79 27 34) | sí / no | — |
+| Tiempo de asentamiento del yaw (02) | con offsets: el yaw se mueve ±1° los primeros ~20 s (sin offsets: 9,5° en 15 s) | s | — |
+| **Deriva del yaw**, 10 min quieto (02) | −0,32 °/min (4,9 min, antes de los offsets de acel.) | °/min | — |
 | ¿El motor mueve los ángulos? (02) | | | — |
 | Intensidad mínima que se nota (03) | /255 | /255 | — |
 | ¿Reinicio con `c` en powerbank? (03) | | | — |
@@ -264,7 +264,13 @@ el centro se ha ido ≲ 3-5°, y la vibración no hace saltar el cursor.
 | Desvío del centro tras 60 s de juego (04) | ° | — | — |
 | Escala cómoda del cursor (04) | | | — |
 
-**Problemas encontrados y soluciones:** (anotar aquí)
+**Problemas encontrados y soluciones:**
+- *Cazador, IMU boca abajo* (pitch ≈ 163°, roll ≈ −179°, unos 25 s hasta estabilizarse): el chip miraba a la mesa.
+  Se calibró con `a` con el chip hacia arriba; después pitch y roll se quedan en 0,0 ± 0,2° sobre la mesa.
+- *Cazador, dos arranques con `WHO_AM_I = 0x00`* después de dar la vuelta a la placa: un dupont con falso contacto.
+  En el mando final, los cables de la IMU van soldados.
+- *Con el DMP a 100 paquetes/s y la deriva < 0,5 °/min*, el MPU6050 sobra para el cazador: < 0,5° por partida de 60 s.
+- Encended los mandos **apoyados en la mesa**: así el DMP se estabiliza antes de que pasen los 10 s del recentrado automático (`ESTABILIZAR_MS`).
 
 ---
 
