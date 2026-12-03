@@ -88,7 +88,7 @@ La base no necesita ninguno.
 2. **Librería:** Gestor de librerías → buscad **`MPU6050`** → instalad la de **Electronic Cats** (probada con la 1.4.5).
    No instaléis otras con el mismo nombre (Adafruit, tockn…): tienen otras funciones.
 3. Para la prueba 04: las librerías de la prueba 09 (ESP32Async *ESP Async WebServer* y *Async TCP*, y `PubSubClient`) y el **hotspot**.
-4. **Marcad cada IMU** (pegatina o rotulador): **C** = cazador, **P** = pájaro. La calibración es **de la IMU, no del ESP32**: sus offsets van escritos en el código (tabla `OFFSETS_IMU`), así que se puede usar **cualquier ESP32-C3** del laboratorio en cada clase. Lo que no se puede es intercambiar las IMUs entre mandos.
+4. **Marcad cada IMU**: **C** = cazador → es la que lleva la **correa negra**; **P** = pájaro (la otra). La calibración es **de la IMU, no del ESP32**: sus offsets van escritos en el código (tabla `OFFSETS_IMU`), así que se puede usar **cualquier ESP32-C3** del laboratorio en cada clase. Lo que no se puede es intercambiar las IMUs entre mandos.
 
 ---
 

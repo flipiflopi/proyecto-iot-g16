@@ -56,7 +56,7 @@ const uint8_t  BRILLO_LED       = 25;      // 0-255
 // Cada IMU lleva su marca: C = cazador, P = pájaro. ¡No las intercambiéis!
 const int16_t OFFSETS_IMU[3][6] = {
   {     0,     0,    0,  0,  0,  0 },   // (sin uso)
-  { -1054, -1939, 3384, 79, 27, 34 },   // 1 = IMU "C" del cazador (calibrada 2026-12-03)
+  { -1054, -1939, 3384, 79, 27, 34 },   // 1 = IMU "C" del cazador: la de la CORREA NEGRA (calibrada 2026-12-03)
   {     0,     0,    0,  0,  0,  0 },   // 2 = IMU "P" del pájaro  (PENDIENTE: pegad aquí su línea)
 };
 

@@ -41,7 +41,7 @@ const uint32_t PERIODO_DERIVA_MS    = 30000;// informe de deriva cada 30 s
 #define IMU_CONECTADA 0
 const int16_t OFFSETS_IMU[3][6] = {       // acel X, Y, Z, giro X, Y, Z
   {     0,     0,    0,  0,  0,  0 },     // 0 = sin calibrar
-  { -1054, -1939, 3384, 79, 27, 34 },     // 1 = IMU "C" del cazador (calibrada 2026-12-03)
+  { -1054, -1939, 3384, 79, 27, 34 },     // 1 = IMU "C" del cazador: la de la CORREA NEGRA (calibrada 2026-12-03)
   {     0,     0,    0,  0,  0,  0 },     // 2 = IMU "P" del pájaro  (PENDIENTE)
 };
 
