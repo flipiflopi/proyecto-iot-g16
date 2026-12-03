@@ -7,8 +7,8 @@
   (etapa02.../09_base_web/BaseWeb), sin cambios: el cursor del cazador y el
   avión del pájaro de su página se mueven ahora con la mano.
 
-   1) Arranca la IMU: carga los offsets guardados por la prueba 02 y calibra el
-      giroscopio (¡mando QUIETO 2-3 s!).                       LED amarillo
+   1) Arranca la IMU: aplica los offsets de SU IMU (tabla OFFSETS_IMU, medidos
+      con la prueba 02) y calibra el giroscopio (¡mando QUIETO 2-3 s!). LED amarillo
    2) Busca la base canal por canal (prueba 02).               LED azul
    3) Envía yaw/pitch/roll + gatillo a 50 Hz por ESP-NOW unicast.
       Los primeros ESTABILIZAR_MS el DMP aún se asienta.        LED amarillo
@@ -25,7 +25,6 @@
 #include <esp_wifi.h>
 #include <esp_idf_version.h>
 #include <Wire.h>
-#include <Preferences.h>
 #include "I2Cdev.h"
 #include "MPU6050_6Axis_MotionApps20.h"
 
@@ -49,6 +48,15 @@ const uint32_t RECENTRAR_MS     = 2000;    // mantener el gatillo para recentrar
 const uint32_t ANTIRREBOTE_MS   = 30;
 const uint8_t  FALLOS_PARA_REBUSCAR = 25;
 const uint8_t  BRILLO_LED       = 25;      // 0-255
+
+// Offsets de cada IMU (acel X, Y, Z, giro X, Y, Z), medidos con LecturaDMP (orden 'a').
+// Van con la IMU, NO con el ESP32: da igual qué ESP32-C3 del laboratorio se use.
+// Cada IMU lleva su marca: C = cazador, P = pájaro. ¡No las intercambiéis!
+const int16_t OFFSETS_IMU[3][6] = {
+  {     0,     0,    0,  0,  0,  0 },   // (sin uso)
+  { -1054, -1939, 3384, 79, 27, 34 },   // 1 = IMU "C" del cazador (calibrada 2026-12-03)
+  {     0,     0,    0,  0,  0,  0 },   // 2 = IMU "P" del pájaro  (PENDIENTE: pegad aquí su línea)
+};
 
 // Signos según el montaje de la IMU en el mando (ajustar en la etapa 10 si un eje va al revés)
 const float SIGNO_YAW = 1, SIGNO_PITCH = 1, SIGNO_ROLL = 1;
@@ -88,7 +96,6 @@ Orientacion cero = {0, 0, 0};     // origen del recentrado
 uint32_t paquetesIMU = 0;
 
 MPU6050 mpu;
-Preferences prefs;
 uint8_t fifo[64];
 
 // ---------- LED ----------
@@ -161,18 +168,15 @@ bool iniciarIMU() {
   if (who == 0x00 || who == 0xFF) return false;
   if (mpu.dmpInitialize() != 0) return false;
 
-  int16_t o[6];
-  prefs.begin("imu", true);
-  size_t n = prefs.getBytes("ofs", o, sizeof(o));
-  prefs.end();
-  if (n == sizeof(o)) {
-    mpu.setXAccelOffset(o[0]); mpu.setYAccelOffset(o[1]); mpu.setZAccelOffset(o[2]);
-    mpu.setXGyroOffset(o[3]);  mpu.setYGyroOffset(o[4]);  mpu.setZGyroOffset(o[5]);
-    Serial.println("Offsets de la IMU cargados de la flash (prueba 02).");
-  } else {
-    Serial.println("⚠️  Esta placa no tiene offsets guardados: pasad antes la prueba 02 y su orden 'a'.");
-  }
-  calibrarGiro();
+  const int16_t *o = OFFSETS_IMU[ID_MANDO];
+  mpu.setXAccelOffset(o[0]); mpu.setYAccelOffset(o[1]); mpu.setZAccelOffset(o[2]);
+  mpu.setXGyroOffset(o[3]);  mpu.setYGyroOffset(o[4]);  mpu.setZGyroOffset(o[5]);
+  if (o[0] == 0 && o[1] == 0 && o[2] == 0)
+    Serial.println("⚠️  Esta IMU aún no tiene offsets en OFFSETS_IMU: calibradla con la prueba 02 ('a').");
+  else
+    Serial.printf("Offsets de la IMU %s aplicados: %d %d %d / %d %d %d\n",
+                  ID_MANDO == 1 ? "C (cazador)" : "P (pájaro)", o[0], o[1], o[2], o[3], o[4], o[5]);
+  calibrarGiro();                     // el giro se recalibra igualmente en cada arranque
   return true;
 #endif
 }

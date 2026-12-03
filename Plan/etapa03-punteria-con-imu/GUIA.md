@@ -88,7 +88,7 @@ La base no necesita ninguno.
 2. **Librería:** Gestor de librerías → buscad **`MPU6050`** → instalad la de **Electronic Cats** (probada con la 1.4.5).
    No instaléis otras con el mismo nombre (Adafruit, tockn…): tienen otras funciones.
 3. Para la prueba 04: las librerías de la prueba 09 (ESP32Async *ESP Async WebServer* y *Async TCP*, y `PubSubClient`) y el **hotspot**.
-4. Poned **cinta con el nombre** en cada placa: *CAZADOR*, *PÁJARO*, *BASE*. Las calibraciones se guardan **en la flash de cada placa**: una placa calibrada con una IMU tiene que seguir con esa IMU.
+4. **Marcad cada IMU** (pegatina o rotulador): **C** = cazador, **P** = pájaro. La calibración es **de la IMU, no del ESP32**: sus offsets van escritos en el código (tabla `OFFSETS_IMU`), así que se puede usar **cualquier ESP32-C3** del laboratorio en cada clase. Lo que no se puede es intercambiar las IMUs entre mandos.
 
 ---
 
@@ -124,12 +124,22 @@ muestra la aceleración en *g*.
 **Carpeta:** `02_lectura_dmp/LecturaDMP/` · **Placas:** cada mando, con su IMU · **Librería:** MPU6050 (Electronic Cats)
 
 **Qué hace:** el **DMP** (un procesador dentro del MPU6050) fusiona acelerómetro y giroscopio y da la
-orientación (cuaternión → yaw / pitch / roll) a 100 Hz. El sketch permite calibrar y **guarda los offsets
-en la flash** (Preferences, espacio `imu`): la prueba 04 y el firmware final los cargan solos.
+orientación (cuaternión → yaw / pitch / roll) a 100 Hz. Al calibrar, el sketch **imprime una línea con los
+offsets de esa IMU** para copiarla en la tabla `OFFSETS_IMU` del código (de este sketch, de `MandoIMU` y del
+firmware final). **No se guarda nada en el ESP32**: los offsets son de la IMU, y la IMU es siempre la misma.
+
+```cpp
+#define IMU_CONECTADA 0      // 0 = sin calibrar, 1 = IMU "C" (cazador), 2 = IMU "P" (pájaro)
+const int16_t OFFSETS_IMU[3][6] = {
+  {     0,     0,    0,  0,  0,  0 },   // 0
+  { -1054, -1939, 3384, 79, 27, 34 },   // 1 = cazador (ya calibrada)
+  {     0,     0,    0,  0,  0,  0 },   // 2 = pájaro (pendiente)
+};
+```
 
 | Orden | Qué hace |
 |---|---|
-| `a` | **Calibración completa**: placa sobre una mesa **plana**, chip hacia arriba, quieta. Guarda en la flash |
+| `a` | **Calibración completa**: placa sobre una mesa **plana**, chip hacia arriba, quieta. Imprime la línea `{ ... },` para copiar |
 | `g` | Recalibrar solo el giroscopio (quieta, en cualquier posición). Se hace sola en cada arranque |
 | `z` | Recentrar: el punto actual pasa a ser yaw = 0, pitch = 0 |
 | `d` | Empezar / terminar la **medida de deriva** |
@@ -137,9 +147,15 @@ en la flash** (Preferences, espacio `imu`): la prueba 04 y el firmware final los
 | `s` | Silenciar / reanudar los ángulos |
 
 **Pasos**
-1. Subid `LecturaDMP.ino`. Al arrancar saldrá `⚠️ No hay offsets guardados`: es normal la primera vez.
-2. **Calibración (una vez por placa):** dejad la placa **plana y quieta** sobre la mesa, escribid `a` + Enter y no la toquéis
-   (~10 s). Al final: `Offsets guardados en la flash: ...`. Pulsad RST: ahora debe decir `Offsets cargados de la flash`.
+1. **Calibración (una sola vez por IMU):** con `IMU_CONECTADA 0`, subid `LecturaDMP.ino`. Dejad la placa **plana, con el
+   chip del GY-521 hacia arriba y quieta**; esperad ~15 s, escribid `a` + Enter y no la toquéis (~10 s). Sale:
+   ```
+   ========== OFFSETS DE ESTA IMU: copiad esta línea en OFFSETS_IMU ==========
+     { -1054, -1939, 3384, 79, 27, 34 },
+   ```
+2. **Copiad esa línea** en la fila de su IMU (1 = C, 2 = P) de `OFFSETS_IMU`, **en `LecturaDMP.ino` y en `MandoIMU.ino`**, y subidlo a git.
+   Comprobación: poned `IMU_CONECTADA` a esa IMU, subid otra vez y pulsad RST → `Offsets de la IMU ... aplicados`, y con la
+   placa plana pitch y roll en **±0,5°**.
 3. **Ver los ángulos:** cerrad el monitor y abrid *Herramientas → Serial Plotter* (115200). Saldrán 3 líneas: yaw, pitch y roll.
    - Girad la placa a izquierda/derecha → cambia **yaw**. Arriba/abajo → **pitch**. Inclinadla a los lados → **roll**.
    - Girad 90° (contra el borde de la mesa, por ejemplo) → debe marcar ~90°.
@@ -253,7 +269,7 @@ el centro se ha ido ≲ 3-5°, y la vibración no hace saltar el cursor.
 | Dato | Cazador | Pájaro | Repuesto |
 |---|---|---|---|
 | `WHO_AM_I` (01) | `0x68` (MPU6050 auténtico) | | |
-| Offsets guardados con `a` (02) | sí (acel −1054 −1939 3384 · giro 79 27 34) | sí / no | — |
+| Offsets en `OFFSETS_IMU` (02) | `{ -1054, -1939, 3384, 79, 27, 34 }` | | — |
 | Tiempo de asentamiento del yaw (02) | con offsets: el yaw se mueve ±1° los primeros ~20 s (sin offsets: 9,5° en 15 s) | s | — |
 | **Deriva del yaw**, 10 min quieto (02) | −0,32 °/min (4,9 min, antes de los offsets de acel.) | °/min | — |
 | ¿El motor mueve los ángulos? (02) | | | — |
@@ -279,5 +295,5 @@ Las 4 pruebas superadas con los dos mandos. Si la deriva del yaw del cazador fue
 recentrado (≫ 5° por partida), **replantear antes de seguir** (opciones: recentrado automático más frecuente,
 partidas más cortas o una IMU con magnetómetro).
 
-**Lo que pasa a la etapa 4 (firmware común):** `leerOrientacion()`, la calibración con offsets en la flash,
+**Lo que pasa a la etapa 4 (firmware común):** `leerOrientacion()`, la tabla `OFFSETS_IMU` (offsets por IMU en el código),
 la tarea de vibración con sus patrones, el gatillo con antirrebote y los signos de cada mando.

@@ -74,7 +74,7 @@ Pruebas pequeñas e independientes, cada una en su carpeta dentro de `etapa02-va
 📁 Carpeta y guía: [etapa03-punteria-con-imu/GUIA.md](etapa03-punteria-con-imu/GUIA.md) · **código completo, pruebas en placa pendientes**
 - ⬜ **Conexionado** de cada mando: MPU6050 (SDA 6, SCL 7), vibración (GPIO5), gatillo (GPIO4)
 - ⬜ 01 Escáner I2C: cableado y `WHO_AM_I` de cada IMU
-- ⬜ 02 Lectura con DMP: calibración guardada en la flash, **deriva del yaw** en 10 min, efecto del motor
+- ⬜ 02 Lectura con DMP: calibración (offsets por IMU en el código), **deriva del yaw**, efecto del motor — cazador ✅ (0,32 °/min), pájaro pendiente
 - ⬜ 03 Vibración + gatillo: patrones del juego (tarea FreeRTOS) y antirrebote
 - ⬜ 04 Mando real → base (prueba 09) → web: el cursor y el avión siguen a la mano; recentrado con el gatillo
 
