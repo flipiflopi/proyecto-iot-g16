@@ -4,6 +4,7 @@ Entrega: **~20 de diciembre**. Sin estimaciones por semanas: se avanza lo antes 
 Código en casa, pruebas en el laboratorio con sus ESP32-C3.
 
 **Arquitectura:** ver [ARQUITECTURA.md](ARQUITECTURA.md) (decisión del 2026-11-23: el juego corre en la base; Node-RED para dashboard y BD).
+**Consola ↔ Node-RED:** [CONTRATO-MQTT.md](CONTRATO-MQTT.md) (2026-12-03: firmware de la consola, etapa 6, y flujo con dashboards y MongoDB, etapa 7).
 
 Cada etapa tiene su carpeta `etapaN/` con su código y una **GUIA.md** detallada (qué hacer y cómo probarlo).
 Estado de las guías: **etapa 1** en curso · **etapa 2** completa y superada (01-09) · **etapa 3** código + guía completos, pruebas en placa pendientes · **etapas 4-12** borradores pendientes de revisar.
@@ -102,22 +103,25 @@ Un único firmware; el rol (BASE / CAZADOR / PÁJARO) se decide por configuraci�
 **Se prueba con** 3 placas del laboratorio: base + 2 mandos simulados.
 
 ## Etapa 6 — Juego (lógica y web en la base) + dashboard en Node-RED 🟢 🔀
-📁 Carpeta y guía: [etapa06-juego-web/GUIA.md](etapa06-juego-web/GUIA.md)
-- ⬜ Canvas sencillo (página en LittleFS de la base): escenario, cursor del cazador, pájaro pilotado
-- ⬜ Detección de impacto (la decide un solo sitio: la **base**)
-- ⬜ **Dashboard en Node-RED** (`@flowfuse/node-red-dashboard`): nombres, quién es quién, duración, iniciar partida, historial; configuración a la base por MQTT
-- ⬜ Partida según las reglas de [etapa06-juego-web/REGLAS.md](etapa06-juego-web/REGLAS.md) (60 s, 3 vidas, puntos según el tiempo); impacto → vibración en ambos mandos
-- ⬜ Escenarios cargados desde MongoDB
+📁 Carpeta y guía: [etapa06-juego-web/GUIA.md](etapa06-juego-web/GUIA.md) · **código completo (consola + mando), pruebas en placa pendientes**
+- ✅ **Consola**: el juego entero en la ESP32 base (`Consola/`, módulos separados); la página solo dibuja (WebSocket 50 Hz)
+- ✅ Detección de impacto en un solo sitio (la consola) → vibración en los mandos por ESP-NOW (`MandoConsola/`)
+- ✅ Partida según [REGLAS.md](etapa06-juego-web/REGLAS.md): cargador y recarga, turbo, invulnerabilidad, puntos según el tiempo
+- ✅ Registro de cada partida en la consola y envío garantizado a Node-RED (flash + reintentos + ack)
+- ✅ Mando virtual con ratón y teclado (`http://<ip>/?virtual=1`)
+- ⬜ Probar en placa: consola sola con `?virtual=1` y después con los dos mandos
 
 **Se prueba con** el mando virtual (ratón) en casa y con los mandos simulados en el laboratorio.
 
 ## Etapa 7 — Base de datos (Node-RED + MongoDB) 🟢 🔀
-📁 Carpeta y guía: [etapa07-base-de-datos/GUIA.md](etapa07-base-de-datos/GUIA.md)
-- ⬜ Guardar con fecha el **log** de eventos: conexiones/desconexiones, disparos, impactos, órdenes, actualizaciones (con su origen)
-- ⬜ Guardar las **partidas** (jugadores, duración, puntuación) y los **escenarios**
-- ⬜ Consultas para el ranking de Telegram y para cargar los escenarios en el juego
+📁 Carpeta y guía: [etapa07-base-de-datos/GUIA.md](etapa07-base-de-datos/GUIA.md) · **flujo probado en local con la consola simulada**
+- ✅ **Log** de eventos con fecha y origen (disparos, impactos, recargas, turbos, mandos, órdenes, fases, conexión)
+- ✅ **Partidas** completas (sin duplicados), **jugadores** y última **configuración**
+- ✅ **Dashboard "Partida"**: jugadores, opciones de juego, dificultad, iniciar/parar, consola en directo
+- ✅ **Dashboard "Ranking"**: general, por papel, últimas partidas con gráfico y ficha de jugador
+- ⬜ Probar con la consola real y pasar a `iot.ac.uma.es` (broker y MongoDB del grupo)
 
-**Se prueba con** datos de los mandos simulados (o mensajes MQTT inyectados a mano desde Node-RED).
+**Se prueba con** la consola simulada (`nodered/simulador_consola.py`), sin placas.
 
 ## Etapa 8 — Telegram 🟢 🔀
 📁 Carpeta y guía: [etapa08-telegram/GUIA.md](etapa08-telegram/GUIA.md)

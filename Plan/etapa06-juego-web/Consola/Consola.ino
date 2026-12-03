@@ -1,0 +1,475 @@
+/*
+  ============================================================================
+  CONSOLA "CAZADOR vs. PÁJARO" (ESP32-C3 base)
+  ============================================================================
+  La consola ES el juego: guarda la partida en su memoria, decide los impactos
+  y los puntos, manda la vibración a los mandos y sirve la página web. El PC
+  solo dibuja (navegador) y Node-RED solo configura y guarda en MongoDB.
+
+     mandos --ESP-NOW-->  CONSOLA  --WebSocket 50 Hz--> navegador (dibuja)
+                          (juego)  <--MQTT config/orden/ack-- Node-RED (dashboards)
+                                   --MQTT estado/evento/resultado--> Node-RED -> MongoDB
+
+  Módulos (cada uno en su archivo, se pueden cambiar por separado):
+    config.h      lo que se cambia para otro equipo (grupo, pines, opciones)
+    protocolo.h   mensajes ESP-NOW (el mismo archivo en MandoConsola)
+    juego.*       la lógica del juego, C++ puro (sin WiFi ni Arduino)
+    mandos.*      ESP-NOW: emparejamiento, orientación, vibración, mando virtual
+    red.*         WiFi + MQTT
+    registro.*    JSON de configuración y resultados; partidas pendientes en flash
+    web.* pagina.h servidor web + WebSocket + página
+  Contrato MQTT: Plan/CONTRATO-MQTT.md
+
+  Librerías: "ESP Async WebServer" y "Async TCP" (ESP32Async), "PubSubClient",
+  "ArduinoJson" (7.x). Copiad secrets.example.h como secrets.h y rellenadlo.
+  Monitor serie (115200): i = iniciar, p = parar, r = reiniciar, s = estado.
+  ============================================================================
+*/
+#include <WiFi.h>
+#include <ArduinoJson.h>
+#include <time.h>
+#include "config.h"
+#include "protocolo.h"
+#include "juego.h"
+#include "mandos.h"
+#include "red.h"
+#include "registro.h"
+#include "web.h"
+
+// ---------------- Comunicación entre tareas ----------------
+// loop() (MQTT, botón)  --colaOrdenes-->  tareaJuego (50 Hz)  --colaSalida-->  loop() (MQTT)
+enum TipoOrden : uint8_t { ORD_INICIAR, ORD_PARAR, ORD_REINICIAR, ORD_CONFIG };
+struct Orden {
+  TipoOrden tipo;
+  char partidaId[40];
+  char inicio[25];
+  ConfigJuego cfg;
+};
+
+enum TipoSalida : uint8_t { SAL_EVENTO, SAL_MANDO, SAL_RESULTADO };
+struct Salida {
+  TipoSalida tipo;
+  Evento ev;              // SAL_EVENTO
+  uint8_t mando;          // SAL_MANDO: 1/2
+  bool conectado, virt;   // SAL_MANDO
+  String *json;           // SAL_RESULTADO (lo libera loop)
+  char partidaId[40];
+};
+
+QueueHandle_t colaOrdenes, colaSalida;
+Juego juego;                       // SOLO lo toca tareaJuego
+portMUX_TYPE cerrojoFoto = portMUX_INITIALIZER_UNLOCKED;
+Foto fotoCompartida;               // copia para loop() (estado MQTT)
+char partidaActual[40] = "";
+ConfigJuego cfgActual;             // copia de la config para loop()
+volatile bool cambioFase = false;
+
+// ---------------- LED y botón de la consola ----------------
+void led(uint8_t r, uint8_t g, uint8_t b) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  rgbLedWrite(PIN_LED_BASE, r, g, b);
+#else
+  neopixelWrite(PIN_LED_BASE, r, g, b);
+#endif
+}
+
+void ledFase(Fase f, Ganador g) {
+  const uint8_t B = BRILLO_LED;
+  switch (f) {
+    case FASE_ESPERANDO:    led(0, 0, B); break;                       // azul
+    case FASE_CUENTA_ATRAS: led(B, B * 0.7, 0); break;                 // amarillo
+    case FASE_JUGANDO:      led(0, B, 0); break;                       // verde
+    case FASE_FIN:          if (g == GANA_CAZADOR) led(B, B / 4, 0);   // naranja: gana el cazador
+                            else if (g == GANA_PAJARO) led(0, B / 2, B); // celeste: gana el pájaro
+                            else led(B / 2, 0, B / 2);                 // morado: parada
+                            break;
+  }
+}
+
+// ---------------- Tarea del juego: 50 Hz ----------------
+void vibrar(uint8_t id, PatronVibracion p) { Mandos::ordenar(id, ACC_VIBRAR, p); }
+
+void salida(const Salida &s) {
+  if (xQueueSend(colaSalida, &s, 0) != pdTRUE && s.tipo == SAL_RESULTADO) {
+    // No debería pasar (cola de 24), pero el resultado nunca se pierde: se guarda directamente
+    Registro::guardarPendiente(s.partidaId, *s.json);
+    delete s.json;
+  }
+}
+
+void enviarInfo() {
+  const ConfigJuego &c = juego.config();
+  String j = Registro::configAJson(c);
+  JsonDocument d;
+  deserializeJson(d, j);
+  d["t"] = "info";
+  d["partida_id"] = partidaActual;
+  d["W"] = ANCHO_MUNDO;
+  d["H"] = ALTO_MUNDO;
+  d["version"] = VERSION_CONSOLA;
+  d["virtual"] = MANDO_VIRTUAL;
+  String s;
+  serializeJson(d, s);
+  Web::enviar(s.c_str());
+}
+
+void tareaJuego(void *) {
+  TickType_t siguiente = xTaskGetTickCount();
+  EntradaMando caz, paj;
+  bool conCaz = false, conPaj = false;
+  char inicioIso[25] = "";
+  EstadisticasMando base1 = {}, base2 = {};   // contadores al empezar la partida
+  char buf[256];
+
+  while (true) {
+    vTaskDelayUntil(&siguiente, pdMS_TO_TICKS(PERIODO_JUEGO_MS));
+    uint32_t ahora = millis();
+    Fase antes = juego.fase();
+
+    // 1) Órdenes desde loop() (MQTT o botón)
+    Orden o;
+    while (xQueueReceive(colaOrdenes, &o, 0) == pdTRUE) {
+      if (o.tipo == ORD_CONFIG) {
+        juego.configurar(o.cfg);
+        enviarInfo();
+      } else if (o.tipo == ORD_INICIAR) {
+        if (juego.iniciar(ahora)) {
+          strlcpy(partidaActual, o.partidaId, sizeof(partidaActual));
+          strlcpy(inicioIso, o.inicio, sizeof(inicioIso));
+          Mandos::estadisticas(1, base1, ahora);
+          Mandos::estadisticas(2, base2, ahora);
+          enviarInfo();
+        }
+      } else if (o.tipo == ORD_PARAR) juego.parar(ahora);
+      else if (o.tipo == ORD_REINICIAR) juego.reiniciar();
+    }
+
+    // 2) Mandos
+    Mandos::leer(MANDO_CAZADOR, caz, ahora);
+    Mandos::leer(MANDO_PAJARO, paj, ahora);
+    if (caz.conectado != conCaz || paj.conectado != conPaj) {
+      for (uint8_t id = 1; id <= 2; id++) {
+        bool ahoraCon = id == 1 ? caz.conectado : paj.conectado;
+        bool &previo = id == 1 ? conCaz : conPaj;
+        if (ahoraCon == previo) continue;
+        previo = ahoraCon;
+        EstadisticasMando em;
+        Mandos::estadisticas(id, em, ahora);
+        Salida s = {};
+        s.tipo = SAL_MANDO; s.mando = id; s.conectado = ahoraCon; s.virt = em.virtual_;
+        salida(s);
+      }
+    }
+
+    // 3) Lógica del juego
+    juego.actualizar(ahora, caz, paj);
+
+    // 4) Eventos: vibración en los mandos, efectos en la página y log por MQTT
+    Evento e;
+    while (juego.sacarEvento(e)) {
+      switch (e.tipo) {
+        case EV_IMPACTO:     vibrar(MANDO_CAZADOR, VIB_CORTA); vibrar(MANDO_PAJARO, VIB_LARGA); break;
+        case EV_SIN_BALAS:   vibrar(MANDO_CAZADOR, VIB_DOBLE); break;
+        case EV_APUNTADO:    vibrar(MANDO_PAJARO, VIB_SUAVE); break;
+        case EV_TURBO:       Mandos::ordenar(MANDO_PAJARO, ACC_LED, LED_ROJO); break;
+        case EV_TURBO_LISTO: Mandos::ordenar(MANDO_PAJARO, ACC_LED, LED_VERDE); break;
+        case EV_INICIO:      vibrar(MANDO_CAZADOR, VIB_CORTA); vibrar(MANDO_PAJARO, VIB_CORTA);
+                             Mandos::ordenar(MANDO_PAJARO, ACC_LED, LED_VERDE); break;
+        case EV_FIN:         vibrar(MANDO_CAZADOR, VIB_TRIPLE); vibrar(MANDO_PAJARO, VIB_TRIPLE);
+                             Mandos::ordenar(MANDO_PAJARO, ACC_LED, LED_AUTO); break;
+        default: break;
+      }
+      if (e.tipo == EV_FIN) {
+        snprintf(buf, sizeof(buf), "{\"t\":\"ev\",\"e\":\"fin\",\"motivo\":\"%s\",\"ganador\":\"%s\"}",
+                 nombreMotivo((Motivo)e.a), nombreGanador((Ganador)e.b));
+      } else {
+        snprintf(buf, sizeof(buf), "{\"t\":\"ev\",\"e\":\"%s\",\"a\":%d,\"b\":%d}", nombreEvento(e.tipo), e.a, e.b);
+      }
+      Web::enviar(buf);
+      if (e.tipo != EV_APUNTADO && e.tipo != EV_CUENTA_ATRAS) {   // estos dos no van al log (demasiados)
+        Salida s = {};
+        s.tipo = SAL_EVENTO; s.ev = e;
+        strlcpy(s.partidaId, partidaActual, sizeof(s.partidaId));
+        salida(s);
+      }
+
+      // 5) Fin de partida: la consola genera el registro completo y lo manda a loop() para MQTT
+      if (e.tipo == EV_FIN) {
+        EstadisticasMando m1, m2;
+        Mandos::estadisticas(1, m1, ahora);
+        Mandos::estadisticas(2, m2, ahora);
+        m1.paquetes -= base1.paquetes; m1.perdidos -= base1.perdidos;
+        m2.paquetes -= base2.paquetes; m2.perdidos -= base2.perdidos;
+        Salida s = {};
+        s.tipo = SAL_RESULTADO;
+        s.json = new String(Registro::resultadoAJson(partidaActual, inicioIso, juego.config(), juego.estadisticas(), m1, m2));
+        strlcpy(s.partidaId, partidaActual, sizeof(s.partidaId));
+        salida(s);
+      }
+    }
+
+    // 6) Estado para la página (50 Hz) y para loop()
+    Foto f;
+    juego.foto(f, ahora);
+    if (Web::pideInfo()) enviarInfo();
+    snprintf(buf, sizeof(buf),
+             "{\"t\":\"f\",\"f\":%u,\"r\":%.1f,\"cx\":%d,\"cy\":%d,\"px\":%d,\"py\":%d,\"i\":%.0f,\"v\":%u,\"b\":%u,"
+             "\"pc\":%d,\"pp\":%d,\"inv\":%u,\"tu\":%u,\"tl\":%u,\"re\":%.2f,\"d\":%u,\"m1\":%u,\"m2\":%u}",
+             f.fase, f.restante_s, f.cx, f.cy, f.px, f.py, f.inclinacion, f.vidas, f.balas,
+             f.puntos_cazador, f.puntos_pajaro, f.invulnerable, f.turbo, f.turbo_listo, f.recarga, f.disparos,
+             caz.conectado, paj.conectado);
+    Web::enviar(buf);
+
+    taskENTER_CRITICAL(&cerrojoFoto);
+    fotoCompartida = f;
+    cfgActual = juego.config();
+    taskEXIT_CRITICAL(&cerrojoFoto);
+    if (juego.fase() != antes) cambioFase = true;
+  }
+}
+
+// ---------------- loop(): MQTT, órdenes, botón, LED ----------------
+void ordenar(TipoOrden t, const ConfigJuego *cfg = nullptr) {
+  Orden o = {};
+  o.tipo = t;
+  if (t == ORD_INICIAR) {
+    Fase f;
+    taskENTER_CRITICAL(&cerrojoFoto);
+    f = fotoCompartida.fase;
+    taskEXIT_CRITICAL(&cerrojoFoto);
+    if (f == FASE_CUENTA_ATRAS || f == FASE_JUGANDO) return;     // ya hay una partida
+    strlcpy(o.partidaId, Registro::nuevaPartidaId().c_str(), sizeof(o.partidaId));
+    strlcpy(o.inicio, Registro::fechaIso().c_str(), sizeof(o.inicio));
+  }
+  if (cfg) o.cfg = *cfg;
+  xQueueSend(colaOrdenes, &o, pdMS_TO_TICKS(50));
+}
+
+void publicarEventoSimple(const char *tipo, const char *extra) {
+  char b[300];
+  snprintf(b, sizeof(b), "{\"consola\":\"%s\",\"tipo\":\"%s\"%s%s}", Red::idConsola(), tipo, extra && extra[0] ? "," : "", extra ? extra : "");
+  Red::publicar(SUF_EVENTO, b);
+}
+
+String estadoJson() {
+  Foto f;
+  ConfigJuego c;
+  taskENTER_CRITICAL(&cerrojoFoto);
+  f = fotoCompartida;
+  c = cfgActual;
+  taskEXIT_CRITICAL(&cerrojoFoto);
+  uint32_t ahora = millis();
+  EstadisticasMando m1, m2;
+  Mandos::estadisticas(1, m1, ahora);
+  Mandos::estadisticas(2, m2, ahora);
+  JsonDocument d;
+  d["consola"] = Red::idConsola();
+  d["version"] = VERSION_CONSOLA;
+  d["fase"] = nombreFase(f.fase);
+  d["partida_id"] = partidaActual;
+  d["restante_s"] = roundf(f.restante_s * 10) / 10;
+  d["cazador"] = c.cazador;
+  d["pajaro"] = c.pajaro;
+  d["escenario"] = c.escenario;
+  d["duracion_s"] = c.duracion_s;
+  d["vidas"] = f.vidas;
+  d["balas"] = f.balas;
+  d["puntos_cazador"] = f.puntos_cazador;
+  d["puntos_pajaro"] = f.puntos_pajaro;
+  JsonObject md = d["mandos"].to<JsonObject>();
+  md["cazador"]["conectado"] = m1.conectado; md["cazador"]["virtual"] = m1.virtual_;
+  md["pajaro"]["conectado"] = m2.conectado;  md["pajaro"]["virtual"] = m2.virtual_;
+  d["navegadores"] = Web::navegadores();
+  d["ip"] = Red::ip();
+  d["url"] = String("http://") + Red::ip() + "/";
+  d["rssi"] = Red::rssi();
+  d["heap"] = ESP.getFreeHeap();
+  d["uptime_s"] = millis() / 1000;
+  d["pendientes"] = Registro::pendientes();
+  String s;
+  serializeJson(d, s);
+  return s;
+}
+
+void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
+  String txt((const char *)datos, len);
+  txt.trim();
+  if (strcmp(sufijo, SUF_CONFIG) == 0) {
+    ConfigJuego c;
+    taskENTER_CRITICAL(&cerrojoFoto);
+    c = cfgActual;
+    taskEXIT_CRITICAL(&cerrojoFoto);
+    if (!Registro::configDesdeJson(txt.c_str(), txt.length(), c)) { Serial.println("[MQTT] config con JSON no válido"); return; }
+    Registro::guardarConfig(c);
+    Web::fijarConfig(Registro::configAJson(c));
+    ordenar(ORD_CONFIG, &c);
+    Serial.printf("[MQTT] Config: %s (cazador) vs %s (pájaro), %u s, escenario %s\n", c.cazador, c.pajaro, c.duracion_s, c.escenario);
+    publicarEventoSimple("config", (String("\"config\":") + Registro::configAJson(c)).c_str());
+  } else if (strcmp(sufijo, SUF_ORDEN) == 0) {
+    // Acepta texto ("iniciar") o JSON ({"orden":"iniciar"})
+    String orden = txt;
+    if (txt.startsWith("{")) {
+      JsonDocument d;
+      if (!deserializeJson(d, txt) && d["orden"].is<const char *>()) orden = d["orden"].as<const char *>();
+    }
+    orden.toLowerCase();
+    Serial.printf("[MQTT] Orden: %s\n", orden.c_str());
+    if (orden == "iniciar" || orden == "start") ordenar(ORD_INICIAR);
+    else if (orden == "parar" || orden == "stop") ordenar(ORD_PARAR);
+    else if (orden == "reiniciar" || orden == "reset") ordenar(ORD_REINICIAR);
+    else if (orden == "estado") Red::publicar(SUF_ESTADO, estadoJson().c_str(), true);
+    else if (orden == "reiniciar_consola") { delay(200); ESP.restart(); }
+    else { Serial.println("[MQTT] Orden desconocida"); return; }
+    publicarEventoSimple("orden", (String("\"orden\":\"") + orden + "\",\"origen\":\"node-red\"").c_str());
+  } else if (strcmp(sufijo, SUF_ACK) == 0) {
+    JsonDocument d;
+    const char *id = nullptr;
+    if (!deserializeJson(d, txt) && d["partida_id"].is<const char *>()) id = d["partida_id"];
+    if (!id) return;
+    Registro::confirmar(id);
+    cambioFase = true;          // publicar el estado ya (pendientes actualizado)
+    Serial.printf("[MQTT] Node-RED confirma %s guardada en MongoDB (pendientes: %u)\n", id, Registro::pendientes());
+  }
+}
+
+void alConectarMQTT() {
+  Red::publicar(SUF_ESTADO, estadoJson().c_str(), true);
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  Serial.println("\n=== CONSOLA Cazador vs. Pájaro v" VERSION_CONSOLA " ===");
+  pinMode(PIN_BOTON_BASE, INPUT_PULLUP);
+  led(BRILLO_LED, 0, BRILLO_LED);
+
+  // 1) WiFi (necesaria: ESP-NOW va en su canal y el PC ve la página por ella)
+  while (!Red::conectarWiFi(30000)) {
+    Serial.println("¿SSID/clave? ¿2,4 GHz y WPA2-Personal? Reintento...");
+    led(BRILLO_LED, 0, 0);
+    delay(2000);
+  }
+#if USAR_NTP
+  configTzTime(ZONA_HORARIA, "pool.ntp.org", "time.google.com");
+#endif
+
+  // 2) Configuración guardada en flash (la última que mandó Node-RED)
+  Registro::iniciar(Red::idConsola());
+  ConfigJuego c;
+  c.porDefecto();
+  if (Registro::cargarConfig(c)) Serial.printf("Config de la flash: %s vs %s, %u s\n", c.cazador, c.pajaro, c.duracion_s);
+  else Serial.println("Sin config guardada: valores por defecto");
+  juego.configurar(c);
+  cfgActual = juego.config();
+  Web::fijarConfig(Registro::configAJson(cfgActual));
+  Serial.printf("Partidas pendientes de guardar en MongoDB: %u\n", Registro::pendientes());
+
+  // 3) Mandos, web y MQTT
+  if (!Mandos::iniciar(Red::canal())) { Serial.println("Error iniciando ESP-NOW"); led(BRILLO_LED, 0, 0); while (true) delay(1000); }
+  Web::iniciar();
+  Red::iniciarMQTT(alMensajeMQTT, alConectarMQTT);
+
+  // 4) Tarea del juego
+  colaOrdenes = xQueueCreate(8, sizeof(Orden));
+  colaSalida = xQueueCreate(24, sizeof(Salida));
+  xTaskCreate(tareaJuego, "juego", 8192, nullptr, 4, nullptr);
+
+  Serial.printf("\n>>> Juego:   http://%s/      (sin mandos: http://%s/?virtual=1)\n", Red::ip().c_str(), Red::ip().c_str());
+  Serial.printf(">>> MQTT:    %s/juego/...  (ver Plan/CONTRATO-MQTT.md)\n", GRUPO);
+  Serial.println(">>> Botón BOOT: iniciar / parar.  Serie: i, p, r, s\n");
+}
+
+void loop() {
+  static uint32_t tEstado = 0, tLimpia = 0, tReintento = 0, tBoton = 0;
+  static bool botonAnt = HIGH;
+  static bool wifiAvisado = false;
+  uint32_t ahora = millis();
+
+  // --- Red ---
+  if (!Red::wifiOk()) {
+    if (!wifiAvisado) { Serial.println("[WIFI] Conexión perdida, reconectando... (el juego sigue)"); wifiAvisado = true; }
+  } else if (wifiAvisado) {
+    wifiAvisado = false;
+    Mandos::cambiarCanal(Red::canal());
+    Serial.printf("[WIFI] Reconectada (canal %u)\n", Red::canal());
+  }
+  Red::bucle();
+
+  // --- Lo que sale de la tarea del juego ---
+  Salida s;
+  while (xQueueReceive(colaSalida, &s, 0) == pdTRUE) {
+    char b[300];
+    if (s.tipo == SAL_EVENTO) {
+      const Evento &e = s.ev;
+      char extra[120] = "";
+      switch (e.tipo) {
+        case EV_DISPARO: snprintf(extra, sizeof(extra), ",\"acierto\":%s,\"protegido\":%s,\"balas\":%d", e.a == 1 ? "true" : "false", e.a == 2 ? "true" : "false", e.b); break;
+        case EV_IMPACTO: snprintf(extra, sizeof(extra), ",\"puntos\":%d,\"vidas\":%d", e.a, e.b); break;
+        case EV_FIN:     snprintf(extra, sizeof(extra), ",\"motivo\":\"%s\",\"ganador\":\"%s\"", nombreMotivo((Motivo)e.a), nombreGanador((Ganador)e.b)); break;
+        default: break;
+      }
+      snprintf(b, sizeof(b), "{\"consola\":\"%s\",\"partida_id\":\"%s\",\"tipo\":\"%s\",\"t\":%.2f%s}",
+               Red::idConsola(), s.partidaId, nombreEvento(e.tipo), e.t, extra);
+      Red::publicar(SUF_EVENTO, b);
+    } else if (s.tipo == SAL_MANDO) {
+      Serial.printf("[MANDOS] %s %s%s\n", s.mando == 1 ? "Cazador" : "Pájaro", s.conectado ? "conectado" : "DESCONECTADO", s.virt ? " (virtual)" : "");
+      snprintf(b, sizeof(b), "\"mando\":\"%s\",\"virtual\":%s", s.mando == 1 ? "cazador" : "pajaro", s.virt ? "true" : "false");
+      publicarEventoSimple(s.conectado ? "mando_conectado" : "mando_desconectado", b);
+    } else if (s.tipo == SAL_RESULTADO) {
+      // Primero a la flash (no se pierde aunque falle la red) y luego a MQTT
+      Registro::guardarPendiente(s.partidaId, *s.json);
+      bool ok = Red::publicar(SUF_RESULTADO, s.json->c_str());
+      Serial.printf("[PARTIDA] %s terminada -> resultado %s (%u bytes)\n", s.partidaId, ok ? "enviado" : "PENDIENTE (sin MQTT)", s.json->length());
+      Serial.println(*s.json);
+      delete s.json;
+      tReintento = ahora;
+    }
+  }
+
+  // --- Reenvío de resultados que Node-RED aún no ha confirmado ---
+  if (Red::mqttOk() && Registro::pendientes() && ahora - tReintento >= REINTENTO_RESULTADO_MS) {
+    tReintento = ahora;
+    String id, json;
+    if (Registro::siguientePendiente(id, json)) {
+      Serial.printf("[PARTIDA] Reenviando %s (sin confirmar)\n", id.c_str());
+      Red::publicar(SUF_RESULTADO, json.c_str());
+    }
+  }
+
+  // --- Estado: al cambiar de fase y periódicamente ---
+  Fase fase;
+  Ganador gan = juego.estadisticas().ganador;   // solo lectura de un byte
+  taskENTER_CRITICAL(&cerrojoFoto);
+  fase = fotoCompartida.fase;
+  taskEXIT_CRITICAL(&cerrojoFoto);
+  uint32_t periodo = (fase == FASE_JUGANDO || fase == FASE_CUENTA_ATRAS) ? ESTADO_JUGANDO_MS : ESTADO_REPOSO_MS;
+  if (cambioFase || ahora - tEstado >= periodo) {
+    cambioFase = false;
+    tEstado = ahora;
+    String est = estadoJson();
+    Web::fijarEstado(est);
+    Red::publicar(SUF_ESTADO, est.c_str(), true);
+    ledFase(fase, gan);
+  }
+
+  // --- Botón BOOT de la consola: iniciar / parar sin Node-RED ---
+  bool boton = digitalRead(PIN_BOTON_BASE);
+  if (boton == LOW && botonAnt == HIGH && ahora - tBoton > 300) {
+    tBoton = ahora;
+    if (fase == FASE_JUGANDO || fase == FASE_CUENTA_ATRAS) ordenar(ORD_PARAR); else ordenar(ORD_INICIAR);
+    publicarEventoSimple("orden", (String("\"orden\":\"") + (fase == FASE_JUGANDO ? "parar" : "iniciar") + "\",\"origen\":\"boton\"").c_str());
+  }
+  botonAnt = boton;
+
+  // --- Monitor serie ---
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch == 'i') ordenar(ORD_INICIAR);
+    else if (ch == 'p') ordenar(ORD_PARAR);
+    else if (ch == 'r') ordenar(ORD_REINICIAR);
+    else if (ch == 's') Serial.println(estadoJson());
+  }
+
+  if (ahora - tLimpia >= 1000) { tLimpia = ahora; Web::limpiar(); }
+  delay(5);
+}

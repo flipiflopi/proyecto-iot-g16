@@ -1,0 +1,292 @@
+"""
+Consola simulada: hace de ESP32 consola por MQTT, con el MISMO contrato
+(Plan/CONTRATO-MQTT.md), para probar Node-RED, MongoDB y los dashboards sin placas.
+
+  - Escucha  II16/juego/config, II16/juego/orden, II16/juego/ack
+  - Publica  II16/juego/conexion (retenido + LWT), II16/juego/estado (retenido),
+             II16/juego/evento y II16/juego/resultado (reenvía hasta recibir el ack)
+
+Uso (pip install paho-mqtt):
+  python simulador_consola.py                      # obedece al dashboard (Iniciar / Parar)
+  python simulador_consola.py --auto 5 --rapido 10 # juega 5 partidas solo, 10 veces más rápido
+  python simulador_consola.py --broker iot.ac.uma.es --usuario II16 --clave ...   # broker de la universidad
+
+Los puntos se calculan con las reglas de REGLAS.md, igual que juego.cpp de la consola.
+"""
+import argparse
+import json
+import math
+import random
+import threading
+import time
+from datetime import datetime, timezone
+
+import paho.mqtt.client as mqtt
+
+JUGADORES = ['Iván', 'David', 'Miguel']
+
+
+def redondear(x):
+    """Como lroundf() de la consola: .5 hacia arriba (round() de Python redondea al par)."""
+    return int(math.floor(x + 0.5))
+CONFIG_DEF = dict(cazador='Cazador', pajaro='Pájaro', escenario='cielo', duracion_s=60, vidas_pajaro=3, balas_cargador=5,
+                  radio_impacto_px=40, invulnerable_s=1.5, cadencia_s=0.4, recarga_s=1.0, turbo_s=1.0, turbo_espera_s=5.0,
+                  sensibilidad_px_grado=8.0, velocidad_pajaro=260)
+
+
+class ConsolaSimulada:
+    def __init__(self, a):
+        self.a = a
+        self.g = a.grupo
+        self.id = a.id
+        self.cfg = dict(CONFIG_DEF)
+        self.fase = 'esperando'
+        self.partida_id = ''
+        self.n = 0
+        self.pendientes = {}          # partida_id -> json (como la flash de la consola)
+        self.parar_pedido = False
+        self.foto = dict(restante_s=60, vidas=3, balas=5, puntos_cazador=0, puntos_pajaro=0)
+        self.lock = threading.Lock()
+        self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id + '-' + str(random.randint(0, 9999)))
+        if a.usuario:
+            self.cli.username_pw_set(a.usuario, a.clave)
+        self.cli.will_set(self.t('/juego/conexion'), json.dumps({'online': False, 'consola': self.id}), qos=1, retain=True)
+        self.cli.on_connect = self.al_conectar
+        self.cli.on_message = self.al_mensaje
+
+    def t(self, suf):
+        return self.g + suf
+
+    def pub(self, suf, obj, retener=False):
+        self.cli.publish(self.t(suf), json.dumps(obj, ensure_ascii=False), qos=1, retain=retener)
+
+    # ---------------- MQTT ----------------
+    def al_conectar(self, cli, ud, flags, rc, props=None):
+        print(f'[MQTT] Conectado a {self.a.broker} (rc={rc})')
+        for s in ('/juego/config', '/juego/orden', '/juego/ack'):
+            cli.subscribe(self.t(s), qos=1)
+        self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': 'simulador', 'grupo': self.g}, True)
+        self.publicar_estado()
+
+    def al_mensaje(self, cli, ud, m):
+        txt = m.payload.decode('utf-8', 'replace').strip()
+        suf = m.topic[len(self.g):]
+        if suf == '/juego/config':
+            try:
+                c = json.loads(txt)
+            except ValueError:
+                return print('[MQTT] config no válida')
+            if self.fase in ('jugando', 'cuenta_atras'):
+                return print('[MQTT] config ignorada: hay una partida en marcha')
+            self.cfg.update({k: v for k, v in c.items() if k in CONFIG_DEF})
+            print(f"[MQTT] Config: {self.cfg['cazador']} (cazador) vs {self.cfg['pajaro']} (pájaro), {self.cfg['duracion_s']} s")
+            self.evento({'tipo': 'config', 'config': self.cfg})
+            self.publicar_estado()
+        elif suf == '/juego/orden':
+            orden = txt
+            if txt.startswith('{'):
+                try:
+                    orden = json.loads(txt).get('orden', '')
+                except ValueError:
+                    pass
+            orden = orden.lower()
+            print('[MQTT] Orden:', orden)
+            if orden in ('iniciar', 'start'):
+                self.iniciar()
+            elif orden in ('parar', 'stop'):
+                self.parar_pedido = True
+            elif orden in ('reiniciar', 'reset') and self.fase == 'fin':
+                self.fase = 'esperando'
+                self.publicar_estado()
+            self.evento({'tipo': 'orden', 'orden': orden, 'origen': 'node-red'})
+        elif suf == '/juego/ack':
+            try:
+                pid = json.loads(txt).get('partida_id')
+            except ValueError:
+                return
+            if self.pendientes.pop(pid, None) is not None:
+                print(f'[MQTT] Node-RED confirma {pid} guardada en MongoDB (pendientes: {len(self.pendientes)})')
+                self.publicar_estado()
+
+    def evento(self, e):
+        self.pub('/juego/evento', {'consola': self.id, **e})
+
+    def publicar_estado(self):
+        with self.lock:
+            f = dict(self.foto)
+        self.pub('/juego/estado', {
+            'consola': self.id, 'version': 'simulador', 'fase': self.fase, 'partida_id': self.partida_id,
+            'cazador': self.cfg['cazador'], 'pajaro': self.cfg['pajaro'], 'escenario': self.cfg['escenario'],
+            'duracion_s': self.cfg['duracion_s'], **f,
+            'mandos': {'cazador': {'conectado': True, 'virtual': True}, 'pajaro': {'conectado': True, 'virtual': True}},
+            'navegadores': 0, 'ip': '127.0.0.1', 'url': '', 'rssi': 0, 'heap': 0,
+            'uptime_s': int(time.monotonic()), 'pendientes': len(self.pendientes)}, True)
+
+    # ---------------- Partida simulada ----------------
+    def iniciar(self):
+        if self.fase in ('jugando', 'cuenta_atras'):
+            return False
+        self.n += 1
+        self.partida_id = f'{self.id}-{self.n:04d}'
+        threading.Thread(target=self.jugar, daemon=True).start()
+        return True
+
+    def jugar(self):
+        c, rap = self.cfg, self.a.rapido
+        D = float(c['duracion_s'])
+        inicio = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        self.parar_pedido = False
+        self.fase = 'cuenta_atras'
+        self.publicar_estado()
+        time.sleep(3 / rap)
+        self.fase = 'jugando'
+        self.evento({'tipo': 'inicio', 'partida_id': self.partida_id, 't': 0})
+
+        vidas, balas = c['vidas_pajaro'], c['balas_cargador']
+        disp = imp = rec = sinb = turbos = 0
+        t_imp, p_imp = [], []
+        pts_c = 0
+        t = t_ult_disp = t_invul = t_sin = -99.0
+        t = 0.0
+        t_estado = 0.0
+        motivo = 'tiempo'
+        dt = 0.05
+        # Habilidad aleatoria de esta partida
+        p_disparo = random.uniform(0.04, 0.10)            # probabilidad de disparar en cada tick
+        p_acierto = random.uniform(0.06, 0.22)
+        while True:
+            time.sleep(dt / rap)
+            t += dt
+            if self.parar_pedido:
+                motivo = 'parada'
+                break
+            if t >= D:
+                t = D
+                break
+            if balas == 0 and t - t_sin >= c['recarga_s'] + 0.5:        # se tarda un poco en apuntar al suelo
+                if t_sin < 0:
+                    t_sin = t
+                else:
+                    balas = c['balas_cargador']
+                    rec += 1
+                    t_sin = -99.0
+                    self.evento({'tipo': 'recarga', 'partida_id': self.partida_id, 't': round(t, 2)})
+            if random.random() < 0.01 and turbos < D / (c['turbo_s'] + c['turbo_espera_s']):
+                turbos += 1
+                self.evento({'tipo': 'turbo', 'partida_id': self.partida_id, 't': round(t, 2)})
+            if random.random() < p_disparo and t - t_ult_disp >= c['cadencia_s']:
+                if balas == 0:
+                    sinb += 1
+                    self.evento({'tipo': 'sin_balas', 'partida_id': self.partida_id, 't': round(t, 2)})
+                    t_ult_disp = t
+                    continue
+                balas -= 1
+                disp += 1
+                t_ult_disp = t
+                cerca = random.random() < p_acierto
+                protegido = cerca and t < t_invul
+                acierto = cerca and not protegido
+                self.evento({'tipo': 'disparo', 'partida_id': self.partida_id, 't': round(t, 2),
+                             'acierto': acierto, 'protegido': protegido, 'balas': balas})
+                if acierto:
+                    p = redondear(100 * (D - t) / D)
+                    imp += 1
+                    t_imp.append(round(t, 2))
+                    p_imp.append(p)
+                    pts_c += p
+                    vidas -= 1
+                    t_invul = t + c['invulnerable_s']
+                    self.evento({'tipo': 'impacto', 'partida_id': self.partida_id, 't': round(t, 2), 'puntos': p, 'vidas': vidas})
+                    if vidas == 0:
+                        motivo = 'muerte'
+                        break
+            with self.lock:
+                self.foto = dict(restante_s=round(D - t, 1), vidas=vidas, balas=balas, puntos_cazador=pts_c, puntos_pajaro=redondear(10 * t))
+            if t - t_estado >= 1:
+                t_estado = t
+                self.publicar_estado()
+
+        # ---- Fin: mismas reglas que juego.cpp ----
+        bonus = 0
+        if motivo == 'tiempo':
+            seg_vivo, pts_p, ganador = D, int(10 * D + 100 * vidas), 'pajaro'
+        else:
+            seg_vivo, pts_p = round(t, 2), redondear(10 * t)
+            ganador = 'cazador' if motivo == 'muerte' else 'ninguno'
+        if motivo == 'muerte':
+            bonus = redondear(300 * (D - t) / D)
+            pts_c += bonus
+        self.fase = 'fin'
+        with self.lock:
+            self.foto = dict(restante_s=round(D - t, 1), vidas=vidas, balas=balas, puntos_cazador=pts_c, puntos_pajaro=pts_p)
+        self.evento({'tipo': 'fin', 'partida_id': self.partida_id, 't': round(t, 2), 'motivo': motivo, 'ganador': ganador})
+        conf = {k: v for k, v in c.items() if k not in ('cazador', 'pajaro')}
+        res = {
+            'partida_id': self.partida_id, 'consola': self.id, 'version': 'simulador', 'origen': 'simulador',
+            'inicio': inicio, 'escenario': c['escenario'], 'duracion_s': int(D), 'duracion_real_s': round(t, 2),
+            'motivo': motivo, 'ganador': ganador, 'valida': motivo != 'parada', 'config': conf,
+            'cazador': {'nombre': c['cazador'], 'puntos': pts_c, 'impactos': imp, 'disparos': disp,
+                        'precision_pct': redondear(100 * imp / disp) if disp else 0, 'recargas': rec, 'sin_balas': sinb,
+                        'bonus': bonus, 'segundos_apuntado': round(random.uniform(0, t / 4), 1),
+                        'tiempos_impacto_s': t_imp, 'puntos_impacto': p_imp},
+            'pajaro': {'nombre': c['pajaro'], 'puntos': pts_p, 'vidas_iniciales': c['vidas_pajaro'], 'vidas_restantes': vidas,
+                       'segundos_vivo': seg_vivo, 'turbos': turbos, 'veces_apuntado': random.randint(0, int(t / 3) + 1)},
+            'mandos': {'cazador': {'paquetes': int(50 * t), 'perdidos': 0, 'virtual': True, 'mac': 'simulado'},
+                       'pajaro': {'paquetes': int(50 * t), 'perdidos': 0, 'virtual': True, 'mac': 'simulado'}}}
+        self.pendientes[self.partida_id] = res             # primero a la "flash"
+        self.pub('/juego/resultado', res)
+        self.publicar_estado()
+        print(f"[PARTIDA] {self.partida_id}: {c['cazador']} {pts_c} pts vs {c['pajaro']} {pts_p} pts -> gana {ganador} ({motivo})")
+
+    def bucle_reintentos(self):
+        while True:
+            time.sleep(5)
+            for pid, res in list(self.pendientes.items()):
+                print('[PARTIDA] Reenviando', pid, '(sin confirmar)')
+                self.pub('/juego/resultado', res)
+                break                                       # de uno en uno, como la consola
+
+    def ejecutar(self):
+        self.cli.connect(self.a.broker, self.a.puerto, keepalive=15)
+        self.cli.loop_start()
+        threading.Thread(target=self.bucle_reintentos, daemon=True).start()
+        try:
+            if self.a.auto:
+                time.sleep(1)
+                for _ in range(self.a.auto):
+                    caz, paj = random.sample(JUGADORES, 2)
+                    self.cfg.update(cazador=caz, pajaro=paj, escenario=random.choice(['cielo', 'bosque', 'noche']))
+                    self.iniciar()
+                    while self.fase != 'fin':
+                        time.sleep(0.1)
+                    time.sleep(0.5)
+                limite = time.time() + 30
+                while self.pendientes and time.time() < limite:
+                    time.sleep(0.5)
+                print('Pendientes sin confirmar:', len(self.pendientes))
+            else:
+                print('Esperando órdenes del dashboard (Ctrl+C para salir)...')
+                while True:
+                    time.sleep(1)
+                    if self.fase != 'jugando':
+                        self.publicar_estado() if int(time.time()) % 5 == 0 else None
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.pub('/juego/conexion', {'online': False, 'consola': self.id}, True)
+            time.sleep(0.3)
+            self.cli.loop_stop()
+            self.cli.disconnect()
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description='Consola simulada (ESP32) por MQTT')
+    ap.add_argument('--broker', default='localhost')
+    ap.add_argument('--puerto', type=int, default=1883)
+    ap.add_argument('--usuario', default='')
+    ap.add_argument('--clave', default='')
+    ap.add_argument('--grupo', default='II16', help='prefijo de los topics')
+    ap.add_argument('--id', default='esp32c3-SIM001', help='identificador de la consola simulada')
+    ap.add_argument('--auto', type=int, default=0, help='jugar N partidas solo y salir')
+    ap.add_argument('--rapido', type=float, default=1.0, help='acelerar el tiempo (10 = 10 veces más rápido)')
+    ConsolaSimulada(ap.parse_args()).ejecutar()
