@@ -1,0 +1,1441 @@
+[
+ {
+  "id": "c0501e0000000001",
+  "type": "tab",
+  "label": "Consola II16 - BD y dashboards",
+  "disabled": false,
+  "info": "Node-RED de la consola \"Cazador vs. Pájaro\" (Plan/etapa07-base-de-datos/GUIA.md).\nLa ESP32 consola tiene el juego; aquí solo se configura (dashboard Partida), se guarda en MongoDB y se consulta (dashboard Ranking).\nContrato MQTT: Plan/CONTRATO-MQTT.md",
+  "env": []
+ },
+ {
+  "id": "c0501e0000000010",
+  "type": "comment",
+  "x": 330,
+  "y": 40,
+  "name": "1) La consola (ESP32) manda cada partida al terminar -> MongoDB -> ack",
+  "info": "La consola guarda la partida en su flash y la reenvía cada 5 s hasta recibir el ack con su partida_id.\nSe guarda con updateOne + upsert ($setOnInsert) por partida_id: si llega repetida, ni se duplica ni se modifica.",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000012",
+  "type": "mongodb4",
+  "x": 700,
+  "y": 100,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "updateOne",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "updateOne partidas (upsert)",
+  "wires": [
+   [
+    "c0501e0000000011"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000013",
+  "type": "function",
+  "x": 440,
+  "y": 100,
+  "name": "Validar y fechar partida",
+  "func": "// Comprueba la partida que manda la consola y le pone fechas de verdad\nconst p = msg.payload;\nif (!p || typeof p !== 'object' || !p.partida_id || !p.cazador || !p.pajaro || !p.ganador) {\n    node.warn(['Partida no válida, se ignora', p]);\n    return null;\n}\np.fecha = p.inicio ? new Date(p.inicio) : new Date();   // inicio (NTP de la consola) o ahora\nif (isNaN(p.fecha)) p.fecha = new Date();\np.guardado = new Date();\nif (p.valida === undefined) p.valida = p.motivo !== 'parada';\nmsg.partida = p;\n// $setOnInsert: si la consola la reenvía (ack perdido), la primera copia se queda tal cual\nmsg.payload = [ { partida_id: p.partida_id }, { $setOnInsert: p }, { upsert: true } ];\nnode.status({ fill: 'blue', shape: 'dot', text: p.partida_id });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000012"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000014",
+  "type": "mqtt in",
+  "x": 180,
+  "y": 100,
+  "name": "II16/juego/resultado",
+  "topic": "II16/juego/resultado",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "c0501e0000000013"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000015",
+  "type": "mqtt out",
+  "x": 1220,
+  "y": 60,
+  "name": "II16/juego/ack",
+  "topic": "II16/juego/ack",
+  "qos": "1",
+  "retain": "false",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "c0501e0000000002",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000011",
+  "type": "function",
+  "x": 960,
+  "y": 100,
+  "name": "ack + avisos",
+  "func": "// Ya está en MongoDB: ack a la consola, aviso al dashboard, alta de jugadores, log y ranking\nconst p = msg.partida;\nconst nueva = !!(msg.payload && msg.payload.upsertedCount);\nflow.set('ultimo', p);\nnode.status({ fill: 'green', shape: 'dot', text: p.partida_id + (nueva ? ' guardada' : ' (repetida, no se duplica)') });\nreturn [\n    { payload: { partida_id: p.partida_id, guardado: true } },\n    { topic: 'ultimo', payload: p },\n    { payload: [p.cazador.nombre, p.pajaro.nombre] },\n    { payload: { tipo: 'partida_guardada', origen: 'node-red', partida_id: p.partida_id,\n                 datos: { cazador: p.cazador.nombre, pajaro: p.pajaro.nombre, ganador: p.ganador,\n                          puntos_cazador: p.cazador.puntos, puntos_pajaro: p.pajaro.puntos, repetida: !nueva } } },\n    { topic: 'actualizar' }\n];",
+  "outputs": 5,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000015"
+   ],
+   [
+    "c0501e0000000016"
+   ],
+   [
+    "c0501e0000000017"
+   ],
+   [
+    "c0501e0000000018"
+   ],
+   [
+    "c0501e0000000019"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000016",
+  "type": "link out",
+  "name": "al dashboard Partida",
+  "mode": "link",
+  "links": [
+   "c0501e000000000f"
+  ],
+  "x": 1185,
+  "y": 100,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000017",
+  "type": "link out",
+  "name": "alta de jugadores",
+  "mode": "link",
+  "links": [
+   "c0501e000000000e"
+  ],
+  "x": 1185,
+  "y": 140,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000018",
+  "type": "link out",
+  "name": "al log",
+  "mode": "link",
+  "links": [
+   "c0501e000000000d"
+  ],
+  "x": 1185,
+  "y": 180,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000019",
+  "type": "link out",
+  "name": "refrescar ranking",
+  "mode": "link",
+  "links": [
+   "c0501e000000000c"
+  ],
+  "x": 1185,
+  "y": 220,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001a",
+  "type": "debug",
+  "x": 560,
+  "y": 170,
+  "name": "Error de MongoDB (sin ack: la consola reintentará)",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "tostatus": false,
+  "complete": "true",
+  "targetType": "full",
+  "statusVal": "",
+  "statusType": "auto",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001b",
+  "type": "catch",
+  "x": 180,
+  "y": 170,
+  "name": "Errores al guardar",
+  "scope": [
+   "c0501e0000000012"
+  ],
+  "uncaught": false,
+  "wires": [
+   [
+    "c0501e000000001a"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001c",
+  "type": "comment",
+  "x": 300,
+  "y": 280,
+  "name": "2) Log de eventos con fecha y origen (colección log_eventos)",
+  "info": "Disparos, impactos, recargas, turbos, inicio/fin, mandos (des)conectados, órdenes, config, cambios de fase, conexión de la consola y partidas guardadas.",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001d",
+  "type": "mongodb4",
+  "x": 700,
+  "y": 320,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "log_eventos",
+  "operation": "insertOne",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "insertOne log_eventos",
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001e",
+  "type": "function",
+  "x": 440,
+  "y": 320,
+  "name": "Evento al log",
+  "func": "// Evento de la consola -> documento del log\nconst e = msg.payload || {};\nconst { consola, tipo, partida_id, ...datos } = e;\nmsg.payload = { fecha: new Date(), tipo: tipo || 'desconocido', origen: consola || 'consola', partida_id: partida_id || null, datos };\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000001d"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000001f",
+  "type": "mqtt in",
+  "x": 180,
+  "y": 320,
+  "name": "II16/juego/evento",
+  "topic": "II16/juego/evento",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "c0501e000000001e"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000020",
+  "type": "function",
+  "x": 440,
+  "y": 360,
+  "name": "Formato del log",
+  "func": "// Aviso interno -> documento del log (fecha + tipo + origen)\nconst e = msg.payload || {};\nmsg.payload = { fecha: new Date(), tipo: e.tipo || 'desconocido', origen: e.origen || 'node-red', partida_id: e.partida_id || null, datos: e.datos || {} };\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000001d"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000d",
+  "type": "link in",
+  "name": "log",
+  "links": [],
+  "x": 235,
+  "y": 360,
+  "wires": [
+   [
+    "c0501e0000000020"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000021",
+  "type": "comment",
+  "x": 320,
+  "y": 420,
+  "name": "3) Estado en directo de la consola (dashboard) y cambios de fase al log",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000025",
+  "type": "function",
+  "x": 440,
+  "y": 460,
+  "name": "Estado",
+  "func": "// Guarda el último estado; al log solo los cambios de fase (no cada segundo)\nconst e = msg.payload;\nif (!e || typeof e !== 'object') return null;\nconst antes = flow.get('estado');\nflow.set('estado', e);\nflow.set('conexion', { online: true, consola: e.consola, ip: e.ip });\nlet log = null;\nif (!antes || antes.fase !== e.fase)\n    log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };\nnode.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text: e.fase + ' ' + (e.restante_s ?? '') });\nreturn [{ topic: 'estado', payload: e }, log];",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000022"
+   ],
+   [
+    "c0501e0000000023"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000026",
+  "type": "mqtt in",
+  "x": 180,
+  "y": 460,
+  "name": "II16/juego/estado",
+  "topic": "II16/juego/estado",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "c0501e0000000025"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000027",
+  "type": "function",
+  "x": 440,
+  "y": 510,
+  "name": "Conexión",
+  "func": "// Consola en línea / fuera de línea (LWT del broker)\nconst c = msg.payload || {};\nflow.set('conexion', c);\nnode.status({ fill: c.online ? 'green' : 'red', shape: 'dot', text: c.online ? 'en línea ' + (c.ip || '') : 'sin conexión' });\nreturn [{ topic: 'conexion', payload: c },\n        { payload: { tipo: c.online ? 'consola_conectada' : 'consola_desconectada', origen: c.consola || 'consola', datos: c } }];",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000022"
+   ],
+   [
+    "c0501e0000000024"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000028",
+  "type": "mqtt in",
+  "x": 180,
+  "y": 510,
+  "name": "II16/juego/conexion",
+  "topic": "II16/juego/conexion",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "c0501e0000000027"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000022",
+  "type": "link out",
+  "name": "al dashboard Partida",
+  "mode": "link",
+  "links": [
+   "c0501e000000000f"
+  ],
+  "x": 645,
+  "y": 460,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000023",
+  "type": "link out",
+  "name": "al log",
+  "mode": "link",
+  "links": [
+   "c0501e000000000d"
+  ],
+  "x": 645,
+  "y": 490,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000024",
+  "type": "link out",
+  "name": "al log",
+  "mode": "link",
+  "links": [
+   "c0501e000000000d"
+  ],
+  "x": 645,
+  "y": 530,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000029",
+  "type": "comment",
+  "x": 360,
+  "y": 600,
+  "name": "4) Dashboard \"Partida\": jugadores, opciones de juego, iniciar/parar (-> consola por MQTT)",
+  "info": "La plantilla manda: config (se guarda en MongoDB y se publica retenida en II16/juego/config), orden (iniciar/parar/reiniciar), nuevo_jugador y cargar (al abrir la página).",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002a",
+  "type": "mqtt out",
+  "x": 1080,
+  "y": 640,
+  "name": "II16/juego/config (retenido)",
+  "topic": "II16/juego/config",
+  "qos": "1",
+  "retain": "true",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "c0501e0000000002",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002b",
+  "type": "mqtt out",
+  "x": 1080,
+  "y": 690,
+  "name": "II16/juego/orden",
+  "topic": "II16/juego/orden",
+  "qos": "1",
+  "retain": "false",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "c0501e0000000002",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002c",
+  "type": "mongodb4",
+  "x": 1080,
+  "y": 730,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "configuracion",
+  "operation": "updateOne",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "guardar config actual",
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000035",
+  "type": "function",
+  "x": 820,
+  "y": 680,
+  "name": "Guardar y enviar config",
+  "func": "// Config elegida en el dashboard: se guarda (flow + MongoDB) y va a la consola (retenida)\nconst c = msg.payload;\nflow.set('config', c);\nreturn [\n    { payload: c },\n    { payload: [ { _id: 'actual' }, { $set: { ...c, actualizada: new Date() } }, { upsert: true } ] },\n    { payload: [c.cazador, c.pajaro] },\n    { payload: { tipo: 'config_enviada', origen: 'dashboard', datos: c } }\n];",
+  "outputs": 4,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000002a"
+   ],
+   [
+    "c0501e000000002c"
+   ],
+   [
+    "c0501e000000002d"
+   ],
+   [
+    "c0501e0000000031"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000031",
+  "type": "link out",
+  "name": "al log",
+  "mode": "link",
+  "links": [
+   "c0501e000000000d"
+  ],
+  "x": 1015,
+  "y": 770,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000036",
+  "type": "function",
+  "x": 600,
+  "y": 680,
+  "name": "Según lo que pida",
+  "func": "// Lo que pide la página \"Partida\"\nswitch (msg.topic) {\n    case 'config': return [msg, null, null, null];\n    case 'orden': return [null, { payload: { orden: msg.payload, origen: 'dashboard' } }, null, null];\n    case 'nuevo_jugador': return [null, null, { payload: [msg.payload] }, null];\n    case 'cargar': return [null, null, null, msg];\n}\nreturn null;",
+  "outputs": 4,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000035"
+   ],
+   [
+    "c0501e000000002b"
+   ],
+   [
+    "c0501e000000002d"
+   ],
+   [
+    "c0501e000000002e"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000a",
+  "type": "ui-template",
+  "group": "c0501e0000000008",
+  "page": "",
+  "ui": "",
+  "name": "Configurar y controlar la partida",
+  "order": 1,
+  "width": "0",
+  "height": "0",
+  "head": "",
+  "format": "<template>\n  <div class=\"consola-partida\">\n    <v-row dense>\n      <!-- ============ CONFIGURACIÓN ============ -->\n      <v-col cols=\"12\" md=\"7\">\n        <v-card variant=\"outlined\" class=\"pa-4\">\n          <div class=\"d-flex align-center mb-3\">\n            <span class=\"text-h6\">Configurar la partida</span>\n            <v-spacer></v-spacer>\n            <v-chip v-if=\"!enviado\" color=\"warning\" size=\"small\">cambios sin enviar</v-chip>\n            <v-chip v-else color=\"success\" size=\"small\">en la consola</v-chip>\n          </div>\n\n          <div class=\"text-subtitle-1 font-weight-bold mb-1\">Jugadores</div>\n          <v-row dense>\n            <v-col cols=\"12\" sm=\"6\">\n              <v-combobox v-model=\"cfg.cazador\" :items=\"jugadores\" label=\"🎯 Cazador\" density=\"compact\" variant=\"outlined\" hide-details></v-combobox>\n            </v-col>\n            <v-col cols=\"12\" sm=\"6\">\n              <v-combobox v-model=\"cfg.pajaro\" :items=\"jugadores\" label=\"🐦 Pájaro\" density=\"compact\" variant=\"outlined\" hide-details></v-combobox>\n            </v-col>\n          </v-row>\n          <div class=\"d-flex flex-wrap align-center mt-2\" style=\"gap:8px\">\n            <v-btn size=\"small\" variant=\"tonal\" @click=\"intercambiar\">⇄ Intercambiar papeles</v-btn>\n            <v-text-field v-model=\"nuevo\" label=\"Nuevo jugador\" density=\"compact\" variant=\"outlined\" hide-details style=\"max-width:220px\" @keydown=\"(e) => { if (e.key === 'Enter') anadir(); }\"></v-text-field>\n            <v-btn size=\"small\" variant=\"tonal\" :disabled=\"!nuevo.trim()\" @click=\"anadir\">Añadir</v-btn>\n          </div>\n          <div v-if=\"cfg.cazador && cfg.cazador === cfg.pajaro\" class=\"text-warning text-caption mt-1\">El cazador y el pájaro son la misma persona.</div>\n\n          <div class=\"text-subtitle-1 font-weight-bold mt-4 mb-1\">Partida</div>\n          <v-row dense>\n            <v-col cols=\"12\" sm=\"6\">\n              <v-select v-model=\"cfg.escenario\" :items=\"escenarios\" item-title=\"t\" item-value=\"v\" label=\"Escenario\" density=\"compact\" variant=\"outlined\" hide-details></v-select>\n            </v-col>\n            <v-col cols=\"12\" sm=\"6\">\n              <v-select v-model=\"dificultad\" :items=\"['Fácil', 'Normal', 'Difícil', 'Personalizada']\" label=\"Dificultad\" density=\"compact\" variant=\"outlined\" hide-details @update:model-value=\"aplicarDificultad\"></v-select>\n            </v-col>\n          </v-row>\n          <div v-for=\"p in principales\" :key=\"p.k\" class=\"mt-3\">\n            <div class=\"d-flex text-body-2\"><span>{{ p.t }}</span><v-spacer></v-spacer><b>{{ cfg[p.k] }} {{ p.u }}</b></div>\n            <v-slider v-model=\"cfg[p.k]\" :min=\"p.min\" :max=\"p.max\" :step=\"p.step\" color=\"primary\" density=\"compact\" hide-details @update:model-value=\"dificultad = 'Personalizada'\"></v-slider>\n          </div>\n\n          <v-expansion-panels class=\"mt-3\" variant=\"accordion\">\n            <v-expansion-panel title=\"Ajustes avanzados\">\n              <v-expansion-panel-text>\n                <div v-for=\"p in avanzados\" :key=\"p.k\" class=\"mt-2\">\n                  <div class=\"d-flex text-body-2\"><span>{{ p.t }}</span><v-spacer></v-spacer><b>{{ cfg[p.k] }} {{ p.u }}</b></div>\n                  <v-slider v-model=\"cfg[p.k]\" :min=\"p.min\" :max=\"p.max\" :step=\"p.step\" color=\"primary\" density=\"compact\" hide-details @update:model-value=\"dificultad = 'Personalizada'\"></v-slider>\n                </div>\n              </v-expansion-panel-text>\n            </v-expansion-panel>\n          </v-expansion-panels>\n\n          <div class=\"d-flex flex-wrap mt-4\" style=\"gap:8px\">\n            <v-btn color=\"primary\" :disabled=\"!valida\" @click=\"enviar\">Enviar a la consola</v-btn>\n            <v-btn variant=\"text\" @click=\"porDefecto\">Valores por defecto</v-btn>\n          </div>\n        </v-card>\n      </v-col>\n\n      <!-- ============ ESTADO EN DIRECTO ============ -->\n      <v-col cols=\"12\" md=\"5\">\n        <v-card variant=\"outlined\" class=\"pa-4\">\n          <div class=\"d-flex align-center mb-2\">\n            <span class=\"text-h6\">Consola</span>\n            <v-spacer></v-spacer>\n            <v-chip :color=\"online ? 'success' : 'error'\" size=\"small\">{{ online ? 'en línea' : 'sin conexión' }}</v-chip>\n          </div>\n          <div v-if=\"estado\" class=\"text-body-2\">\n            <div class=\"d-flex flex-wrap\" style=\"gap:6px\">\n              <v-chip :color=\"colorFase\" variant=\"flat\" size=\"small\">{{ textoFase }}</v-chip>\n              <v-chip :color=\"mando('cazador') ? 'success' : 'error'\" size=\"small\" variant=\"tonal\">🎯 mando {{ mando('cazador') ? (virtual('cazador') ? 'virtual' : 'OK') : 'no' }}</v-chip>\n              <v-chip :color=\"mando('pajaro') ? 'success' : 'error'\" size=\"small\" variant=\"tonal\">🐦 mando {{ mando('pajaro') ? (virtual('pajaro') ? 'virtual' : 'OK') : 'no' }}</v-chip>\n            </div>\n            <div class=\"marcador mt-3\">\n              <div><div class=\"text-caption\">🎯 {{ estado.cazador }}</div><div class=\"text-h5\">{{ estado.puntos_cazador }}</div></div>\n              <div class=\"text-center\"><div class=\"text-caption\">tiempo</div><div class=\"text-h5\">{{ reloj }}</div></div>\n              <div class=\"text-right\"><div class=\"text-caption\">{{ estado.pajaro }} 🐦</div><div class=\"text-h5\">{{ estado.puntos_pajaro }}</div></div>\n            </div>\n            <div class=\"d-flex mt-1 text-caption\">\n              <span>balas {{ estado.balas }}</span><v-spacer></v-spacer><span>vidas {{ '❤'.repeat(estado.vidas || 0) }}</span>\n            </div>\n            <div class=\"text-caption mt-2\">\n              Partida: {{ estado.partida_id || '—' }} · {{ estado.navegadores }} pantalla(s) ·\n              <a v-if=\"estado.url\" :href=\"estado.url\" target=\"_blank\">abrir el juego</a>\n            </div>\n            <div v-if=\"estado.pendientes\" class=\"text-caption text-warning\">{{ estado.pendientes }} partida(s) esperando a guardarse en MongoDB</div>\n          </div>\n          <div v-else class=\"text-body-2 text-medium-emphasis\">Esperando el estado de la consola...</div>\n\n          <div class=\"d-flex flex-wrap mt-4\" style=\"gap:8px\">\n            <v-btn color=\"success\" :disabled=\"!online || jugando\" @click=\"orden('iniciar')\">▶ Iniciar</v-btn>\n            <v-btn color=\"error\" :disabled=\"!online || !jugando\" @click=\"orden('parar')\">■ Parar</v-btn>\n            <v-btn variant=\"tonal\" :disabled=\"!online || jugando\" @click=\"orden('reiniciar')\">↺ Volver a esperar</v-btn>\n          </div>\n          <div v-if=\"!enviado\" class=\"text-caption text-warning mt-2\">Envía la configuración antes de iniciar para que se use.</div>\n        </v-card>\n\n        <v-card v-if=\"ultimo\" variant=\"outlined\" class=\"pa-4 mt-3\">\n          <div class=\"text-h6 mb-1\">Última partida guardada</div>\n          <div class=\"text-body-2\">\n            <b>{{ textoGanador(ultimo) }}</b><br>\n            🎯 {{ ultimo.cazador.nombre }}: {{ ultimo.cazador.puntos }} pts ({{ ultimo.cazador.impactos }}/{{ ultimo.cazador.disparos }} impactos)<br>\n            🐦 {{ ultimo.pajaro.nombre }}: {{ ultimo.pajaro.puntos }} pts ({{ ultimo.pajaro.vidas_restantes }} vidas, {{ ultimo.pajaro.segundos_vivo }} s)<br>\n            <span class=\"text-caption\">{{ ultimo.partida_id }} · {{ fecha(ultimo.fecha) }}</span>\n          </div>\n        </v-card>\n      </v-col>\n    </v-row>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    // Valores por defecto (los mismos que ConfigJuego::porDefecto() de la consola)\n    const DEF = { cazador: '', pajaro: '', escenario: 'cielo', duracion_s: 60, vidas_pajaro: 3, balas_cargador: 5, radio_impacto_px: 40,\n      invulnerable_s: 1.5, cadencia_s: 0.4, recarga_s: 1, turbo_s: 1, turbo_espera_s: 5, sensibilidad_px_grado: 8, velocidad_pajaro: 260 };\n    return {\n      DEF,\n      DIFICULTAD: {\n        'Fácil':   { radio_impacto_px: 60, velocidad_pajaro: 200, vidas_pajaro: 3, balas_cargador: 8 },\n        'Normal':  { radio_impacto_px: 40, velocidad_pajaro: 260, vidas_pajaro: 3, balas_cargador: 5 },\n        'Difícil': { radio_impacto_px: 28, velocidad_pajaro: 340, vidas_pajaro: 3, balas_cargador: 4 }\n      },\n      cfg: { ...DEF }, enviado: true, cargando: false, dificultad: 'Normal',\n      jugadores: [], nuevo: '', estado: null, online: false, ultimo: null,\n      escenarios: [{ t: 'Cielo', v: 'cielo' }, { t: 'Bosque', v: 'bosque' }, { t: 'Noche', v: 'noche' }],\n      principales: [\n        { k: 'duracion_s', t: 'Duración', u: 's', min: 15, max: 300, step: 15 },\n        { k: 'vidas_pajaro', t: 'Vidas del pájaro', u: '', min: 1, max: 10, step: 1 },\n        { k: 'balas_cargador', t: 'Balas por cargador', u: '', min: 1, max: 30, step: 1 },\n        { k: 'radio_impacto_px', t: 'Radio de impacto (tamaño de la mira)', u: 'px', min: 10, max: 150, step: 2 },\n        { k: 'velocidad_pajaro', t: 'Velocidad del pájaro', u: 'px/s', min: 50, max: 800, step: 10 }\n      ],\n      avanzados: [\n        { k: 'invulnerable_s', t: 'Invulnerable tras un impacto', u: 's', min: 0, max: 5, step: 0.5 },\n        { k: 'cadencia_s', t: 'Tiempo mínimo entre disparos', u: 's', min: 0.1, max: 3, step: 0.1 },\n        { k: 'recarga_s', t: 'Tiempo apuntando al suelo para recargar', u: 's', min: 0.2, max: 5, step: 0.1 },\n        { k: 'turbo_s', t: 'Duración del turbo', u: 's', min: 0.2, max: 5, step: 0.1 },\n        { k: 'turbo_espera_s', t: 'Espera entre turbos', u: 's', min: 0, max: 30, step: 1 },\n        { k: 'sensibilidad_px_grado', t: 'Sensibilidad de la mira', u: 'px/°', min: 2, max: 30, step: 0.5 }\n      ]\n    };\n  },\n  computed: {\n    valida() { return !!(this.cfg.cazador && this.cfg.pajaro); },\n    jugando() { return this.estado && (this.estado.fase === 'jugando' || this.estado.fase === 'cuenta_atras'); },\n    textoFase() { return { esperando: 'esperando', cuenta_atras: 'cuenta atrás', jugando: 'jugando', fin: 'terminada' }[this.estado.fase] || this.estado.fase; },\n    colorFase() { return { esperando: 'info', cuenta_atras: 'warning', jugando: 'success', fin: 'secondary' }[this.estado.fase] || 'grey'; },\n    reloj() { const r = Math.ceil(this.estado.restante_s || 0); return Math.floor(r / 60) + ':' + String(r % 60).padStart(2, '0'); }\n  },\n  watch: {\n    cfg: { deep: true, handler() { if (!this.cargando) this.enviado = false; } },\n    msg(m) { this.recibir(m); }\n  },\n  mounted() {\n    this.$socket.on('msg-input:' + this.id, this.recibir);\n    if (this.msg) this.recibir(this.msg);\n    this.send({ topic: 'cargar' });\n  },\n  unmounted() { this.$socket.off('msg-input:' + this.id, this.recibir); },\n  methods: {\n    recibir(m) {\n      if (!m || !m.topic) return;\n      const p = m.payload;\n      if (m.topic === 'todo') { ['jugadores', 'config', 'estado', 'conexion', 'ultimo'].forEach((k) => p[k] !== undefined && this.recibir({ topic: k, payload: p[k] })); }\n      else if (m.topic === 'jugadores') this.jugadores = p || [];\n      else if (m.topic === 'estado') { this.estado = p; if (p) this.online = true; }\n      else if (m.topic === 'conexion') this.online = !!(p && p.online);\n      else if (m.topic === 'ultimo') this.ultimo = p;\n      else if (m.topic === 'config' && p) {\n        this.cargando = true;\n        this.cfg = { ...this.DEF, ...p };\n        this.$nextTick(() => { this.cargando = false; this.enviado = true; });\n      }\n    },\n    enviar() {\n      this.cfg.cazador = String(this.cfg.cazador || '').trim();\n      this.cfg.pajaro = String(this.cfg.pajaro || '').trim();\n      this.send({ topic: 'config', payload: { ...this.cfg } });\n      this.enviado = true;\n    },\n    orden(o) { this.send({ topic: 'orden', payload: o }); },\n    intercambiar() { const c = this.cfg.cazador; this.cfg.cazador = this.cfg.pajaro; this.cfg.pajaro = c; },\n    anadir() { const n = this.nuevo.trim(); if (!n) return; this.send({ topic: 'nuevo_jugador', payload: n }); this.nuevo = ''; },\n    porDefecto() { this.cfg = { ...this.DEF, cazador: this.cfg.cazador, pajaro: this.cfg.pajaro }; this.dificultad = 'Normal'; },\n    aplicarDificultad(d) { if (this.DIFICULTAD[d]) Object.assign(this.cfg, this.DIFICULTAD[d]); this.$nextTick(() => { this.dificultad = d; }); },\n    mando(r) { return this.estado && this.estado.mandos && this.estado.mandos[r] && this.estado.mandos[r].conectado; },\n    virtual(r) { return this.estado && this.estado.mandos && this.estado.mandos[r] && this.estado.mandos[r].virtual; },\n    textoGanador(p) { return p.ganador === 'cazador' ? '¡Ganó ' + p.cazador.nombre + ' (cazador)!' : p.ganador === 'pajaro' ? '¡Ganó ' + p.pajaro.nombre + ' (pájaro)!' : 'Partida parada (no cuenta)'; },\n    fecha(f) { return f ? new Date(f).toLocaleString('es-ES') : ''; }\n  }\n};\n</script>\n\n<style scoped>\n.consola-partida .marcador { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }\n</style>\n",
+  "storeOutMessages": true,
+  "passthru": false,
+  "resendOnRefresh": true,
+  "templateScope": "local",
+  "className": "",
+  "x": 360,
+  "y": 680,
+  "wires": [
+   [
+    "c0501e0000000036"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000f",
+  "type": "link in",
+  "name": "dashboard Partida",
+  "links": [],
+  "x": 115,
+  "y": 680,
+  "wires": [
+   [
+    "c0501e000000000a"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002d",
+  "type": "function",
+  "x": 360,
+  "y": 820,
+  "name": "Alta de jugadores",
+  "func": "// Da de alta (si no existen) los nombres de msg.payload (array)\nconst nombres = [...new Set((msg.payload || []).map(n => String(n || '').trim()).filter(Boolean))];\nif (!nombres.length) return null;\nreturn [nombres.map(n => ({ payload: [ { nombre: n }, { $setOnInsert: { nombre: n, alta: new Date() } }, { upsert: true } ] }))];",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000032"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000032",
+  "type": "mongodb4",
+  "x": 580,
+  "y": 820,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "jugadores",
+  "operation": "updateOne",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "upsert jugadores",
+  "wires": [
+   [
+    "c0501e0000000034"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000034",
+  "type": "trigger",
+  "x": 780,
+  "y": 820,
+  "name": "espera 300 ms",
+  "op1": "",
+  "op2": "",
+  "op1type": "nul",
+  "op2type": "payl",
+  "duration": "300",
+  "extend": true,
+  "overrideDelay": false,
+  "units": "ms",
+  "reset": "",
+  "bytopic": "all",
+  "topic": "topic",
+  "outputs": 1,
+  "wires": [
+   [
+    "c0501e0000000033"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000033",
+  "type": "function",
+  "x": 960,
+  "y": 820,
+  "name": "volver a cargar",
+  "func": "// Tras dar de alta, volver a mandar la lista a la página (cuando acaba el último)\nreturn { topic: 'cargar' };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000002e"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000e",
+  "type": "link in",
+  "name": "alta de jugadores",
+  "links": [],
+  "x": 115,
+  "y": 820,
+  "wires": [
+   [
+    "c0501e000000002d"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002e",
+  "type": "function",
+  "x": 360,
+  "y": 880,
+  "name": "Pedir jugadores",
+  "func": "// Al abrir la página: pedir los jugadores a MongoDB\nmsg.payload = [ {}, { sort: { nombre: 1 }, projection: { _id: 0, nombre: 1 } } ];\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000002f"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000002f",
+  "type": "mongodb4",
+  "x": 580,
+  "y": 880,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "jugadores",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find jugadores",
+  "wires": [
+   [
+    "c0501e0000000030"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000030",
+  "type": "function",
+  "x": 800,
+  "y": 880,
+  "name": "Todo para la página",
+  "func": "// Junta todo lo que necesita la página en un solo mensaje\nconst jugadores = (msg.payload || []).map(j => j.nombre);\nreturn { topic: 'todo', payload: {\n    jugadores,\n    config: flow.get('config') || null,\n    estado: flow.get('estado') || null,\n    conexion: flow.get('conexion') || { online: false },\n    ultimo: flow.get('ultimo') || null } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000000a"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000037",
+  "type": "comment",
+  "x": 340,
+  "y": 950,
+  "name": "Al arrancar Node-RED: recupera de MongoDB la última config y la última partida",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000038",
+  "type": "function",
+  "x": 820,
+  "y": 990,
+  "name": "flow.config",
+  "func": "if (msg.payload && msg.payload[0]) flow.set('config', msg.payload[0]);\nreturn null;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000039",
+  "type": "mongodb4",
+  "x": 600,
+  "y": 990,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "configuracion",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find configuracion",
+  "wires": [
+   [
+    "c0501e0000000038"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003a",
+  "type": "function",
+  "x": 380,
+  "y": 990,
+  "name": "Config guardada",
+  "func": "msg.payload = [ { _id: 'actual' }, { projection: { _id: 0, actualizada: 0 } } ];\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000039"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003b",
+  "type": "function",
+  "x": 820,
+  "y": 1030,
+  "name": "flow.ultimo",
+  "func": "if (msg.payload && msg.payload[0]) flow.set('ultimo', msg.payload[0]);\nreturn null;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003c",
+  "type": "mongodb4",
+  "x": 600,
+  "y": 1030,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find última partida",
+  "wires": [
+   [
+    "c0501e000000003b"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003d",
+  "type": "function",
+  "x": 380,
+  "y": 1030,
+  "name": "Última partida",
+  "func": "msg.payload = [ {}, { sort: { fecha: -1 }, limit: 1, projection: { _id: 0 } } ];\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000003c"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003e",
+  "type": "inject",
+  "x": 150,
+  "y": 1010,
+  "name": "al arrancar",
+  "props": [],
+  "repeat": "",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "2",
+  "topic": "",
+  "wires": [
+   [
+    "c0501e000000003a",
+    "c0501e000000003d"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003f",
+  "type": "comment",
+  "x": 360,
+  "y": 1100,
+  "name": "5) Dashboard \"Ranking\": consultas a MongoDB (las partidas paradas a mano no cuentan)",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000042",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1140,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find ultimas",
+  "wires": [
+   [
+    "c0501e0000000040"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000043",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1180,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "aggregate cazadores",
+  "wires": [
+   [
+    "c0501e0000000040"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000044",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1220,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "aggregate pajaros",
+  "wires": [
+   [
+    "c0501e0000000040"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000045",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1260,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "aggregate jugadores",
+  "wires": [
+   [
+    "c0501e0000000040"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000046",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1300,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "aggregate totales",
+  "wires": [
+   [
+    "c0501e0000000040"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000047",
+  "type": "function",
+  "x": 620,
+  "y": 1220,
+  "name": "5 consultas",
+  "func": "// Lanza las 5 consultas del ranking; el join las junta por msg.topic\nconst valida = { $match: { valida: { $ne: false } } };\nconst ultimas = [ {}, { sort: { fecha: -1 }, limit: 30, projection: { _id: 0, partida_id: 1, fecha: 1, escenario: 1, origen: 1,\n    duracion_real_s: 1, motivo: 1, ganador: 1, valida: 1, 'cazador.nombre': 1, 'cazador.puntos': 1, 'cazador.impactos': 1,\n    'cazador.disparos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1, 'pajaro.vidas_restantes': 1 } } ];\nconst cazadores = [[ valida,\n    { $group: { _id: '$cazador.nombre', mejor: { $max: '$cazador.puntos' }, media: { $avg: '$cazador.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                impactos: { $sum: '$cazador.impactos' }, disparos: { $sum: { $ifNull: ['$cazador.disparos', 0] } } } },\n    { $sort: { mejor: -1 } }, { $limit: 20 } ]];\nconst pajaros = [[ valida,\n    { $group: { _id: '$pajaro.nombre', mejor: { $max: '$pajaro.puntos' }, media: { $avg: '$pajaro.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } }, vivo_medio: { $avg: '$pajaro.segundos_vivo' } } },\n    { $sort: { mejor: -1 } }, { $limit: 20 } ]];\nconst jugadores = [[ valida,\n    { $project: { fecha: 1, ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                             { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n    { $unwind: '$j' },\n    { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                puntos_total: { $sum: '$j.puntos' }, ultima: { $max: '$fecha' } } },\n    { $sort: { victorias: -1, puntos_total: -1 } } ]];\nconst totales = [[\n    { $group: { _id: null, partidas: { $sum: 1 }, validas: { $sum: { $cond: [{ $ne: ['$valida', false] }, 1, 0] } },\n                gana_cazador: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                gana_pajaro: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } },\n                record_caz: { $max: '$cazador.puntos' }, record_paj: { $max: '$pajaro.puntos' },\n                duracion_media: { $avg: '$duracion_real_s' } } } ]];\nreturn [ { topic: 'ultimas', payload: ultimas }, { topic: 'cazadores', payload: cazadores }, { topic: 'pajaros', payload: pajaros },\n         { topic: 'jugadores', payload: jugadores }, { topic: 'totales', payload: totales } ];",
+  "outputs": 5,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000042"
+   ],
+   [
+    "c0501e0000000043"
+   ],
+   [
+    "c0501e0000000044"
+   ],
+   [
+    "c0501e0000000045"
+   ],
+   [
+    "c0501e0000000046"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000040",
+  "type": "join",
+  "x": 1050,
+  "y": 1220,
+  "name": "juntar",
+  "mode": "custom",
+  "build": "object",
+  "property": "payload",
+  "propertyType": "msg",
+  "key": "topic",
+  "joiner": "\\n",
+  "joinerType": "str",
+  "useparts": false,
+  "accumulate": false,
+  "timeout": "5",
+  "count": "5",
+  "reduceRight": false,
+  "reduceExp": "",
+  "reduceInit": "",
+  "reduceInitType": "",
+  "reduceFixup": "",
+  "wires": [
+   [
+    "c0501e0000000041"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000041",
+  "type": "function",
+  "x": 1200,
+  "y": 1220,
+  "name": "al dashboard",
+  "func": "return { topic: 'ranking', payload: msg.payload };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000000b"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000048",
+  "type": "function",
+  "x": 1050,
+  "y": 1360,
+  "name": "ficha",
+  "func": "return { topic: 'ficha', payload: { jugador: msg.jugador, partidas: msg.payload } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000000b"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000049",
+  "type": "mongodb4",
+  "x": 860,
+  "y": 1360,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find partidas del jugador",
+  "wires": [
+   [
+    "c0501e0000000048"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000004a",
+  "type": "function",
+  "x": 620,
+  "y": 1360,
+  "name": "Partidas del jugador",
+  "func": "// Partidas de un jugador (como cazador o como pájaro)\nconst n = msg.payload;\nmsg.jugador = n;\nmsg.payload = [ { $or: [ { 'cazador.nombre': n }, { 'pajaro.nombre': n } ] },\n                { sort: { fecha: -1 }, limit: 100, projection: { _id: 0, config: 0, mandos: 0 } } ];\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000049"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000004b",
+  "type": "function",
+  "x": 400,
+  "y": 1290,
+  "name": "Según lo que pida",
+  "func": "// Lo que pide la página \"Ranking\"\nif (msg.topic === 'actualizar') return [msg, null];\nif (msg.topic === 'ficha') return [null, msg];\nreturn null;",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000047"
+   ],
+   [
+    "c0501e000000004a"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000b",
+  "type": "ui-template",
+  "group": "c0501e0000000009",
+  "page": "",
+  "ui": "",
+  "name": "Ranking y partidas",
+  "order": 1,
+  "width": "0",
+  "height": "0",
+  "head": "",
+  "format": "<template>\n  <div class=\"consola-ranking\">\n    <!-- Totales -->\n    <v-row dense>\n      <v-col v-for=\"c in tarjetas\" :key=\"c.t\" cols=\"6\" md=\"2\">\n        <v-card variant=\"outlined\" class=\"pa-3 text-center\">\n          <div class=\"text-caption text-medium-emphasis\">{{ c.t }}</div>\n          <div class=\"text-h5\">{{ c.v }}</div>\n        </v-card>\n      </v-col>\n    </v-row>\n\n    <v-card variant=\"outlined\" class=\"mt-3\">\n      <div class=\"d-flex align-center px-3 pt-2\">\n        <v-tabs v-model=\"pestana\" density=\"compact\" color=\"primary\">\n          <v-tab value=\"jugadores\">Jugadores</v-tab>\n          <v-tab value=\"cazadores\">🎯 Cazadores</v-tab>\n          <v-tab value=\"pajaros\">🐦 Pájaros</v-tab>\n          <v-tab value=\"partidas\">Partidas</v-tab>\n          <v-tab value=\"ficha\">Ficha de jugador</v-tab>\n        </v-tabs>\n        <v-spacer></v-spacer>\n        <span class=\"text-caption text-medium-emphasis mr-2\">{{ actualizado }}</span>\n        <v-btn size=\"small\" variant=\"tonal\" @click=\"actualizar\">Actualizar</v-btn>\n      </div>\n\n      <div class=\"pa-3\">\n        <!-- Ranking general -->\n        <table v-if=\"pestana === 'jugadores'\" class=\"tabla\">\n          <thead><tr><th>#</th><th>Jugador</th><th class=\"text-right\">Partidas</th><th class=\"text-right\">Victorias</th><th class=\"text-right\">% victorias</th><th class=\"text-right\">Puntos totales</th><th>Última partida</th></tr></thead>\n          <tbody>\n            <tr v-for=\"(j, i) in d.jugadores\" :key=\"j._id\" @click=\"verFicha(j._id)\" style=\"cursor:pointer\">\n              <td>{{ medalla(i) }}</td><td><b>{{ j._id }}</b></td><td class=\"text-right\">{{ j.partidas }}</td><td class=\"text-right\">{{ j.victorias }}</td>\n              <td class=\"text-right\">{{ pct(j.victorias, j.partidas) }}</td><td class=\"text-right\">{{ j.puntos_total }}</td><td>{{ fecha(j.ultima) }}</td>\n            </tr>\n            <tr v-if=\"!d.jugadores.length\"><td colspan=\"7\" class=\"text-medium-emphasis\">Aún no hay partidas guardadas.</td></tr>\n          </tbody>\n        </table>\n\n        <!-- Ranking cazadores -->\n        <table v-if=\"pestana === 'cazadores'\" class=\"tabla\">\n          <thead><tr><th>#</th><th>Cazador</th><th class=\"text-right\">Mejor</th><th class=\"text-right\">Media</th><th class=\"text-right\">Partidas</th><th class=\"text-right\">Pájaros cazados</th><th class=\"text-right\">Puntería</th></tr></thead>\n          <tbody>\n            <tr v-for=\"(j, i) in d.cazadores\" :key=\"j._id\" @click=\"verFicha(j._id)\" style=\"cursor:pointer\">\n              <td>{{ medalla(i) }}</td><td><b>{{ j._id }}</b></td><td class=\"text-right\"><b>{{ j.mejor }}</b></td><td class=\"text-right\">{{ Math.round(j.media) }}</td>\n              <td class=\"text-right\">{{ j.partidas }}</td><td class=\"text-right\">{{ j.victorias }}</td><td class=\"text-right\">{{ pct(j.impactos, j.disparos) }}</td>\n            </tr>\n          </tbody>\n        </table>\n\n        <!-- Ranking pájaros -->\n        <table v-if=\"pestana === 'pajaros'\" class=\"tabla\">\n          <thead><tr><th>#</th><th>Pájaro</th><th class=\"text-right\">Mejor</th><th class=\"text-right\">Media</th><th class=\"text-right\">Partidas</th><th class=\"text-right\">Sobrevivió</th><th class=\"text-right\">Segundos vivo (media)</th></tr></thead>\n          <tbody>\n            <tr v-for=\"(j, i) in d.pajaros\" :key=\"j._id\" @click=\"verFicha(j._id)\" style=\"cursor:pointer\">\n              <td>{{ medalla(i) }}</td><td><b>{{ j._id }}</b></td><td class=\"text-right\"><b>{{ j.mejor }}</b></td><td class=\"text-right\">{{ Math.round(j.media) }}</td>\n              <td class=\"text-right\">{{ j.partidas }}</td><td class=\"text-right\">{{ j.victorias }}</td><td class=\"text-right\">{{ Math.round(j.vivo_medio || 0) }}</td>\n            </tr>\n          </tbody>\n        </table>\n\n        <!-- Últimas partidas + gráfico -->\n        <div v-if=\"pestana === 'partidas'\">\n          <div class=\"text-subtitle-2 mb-1\">Puntos de las últimas {{ grafico.length }} partidas <span class=\"leyenda caz\"></span> cazador <span class=\"leyenda paj\"></span> pájaro</div>\n          <svg :viewBox=\"'0 0 ' + (grafico.length * 34 + 10) + ' 170'\" class=\"grafico\" preserveAspectRatio=\"xMinYMid meet\">\n            <g v-for=\"(p, i) in grafico\" :key=\"p.partida_id\">\n              <rect :x=\"8 + i * 34\" :y=\"150 - alto(p.cazador.puntos)\" width=\"12\" :height=\"alto(p.cazador.puntos)\" class=\"caz\"><title>{{ p.cazador.nombre }}: {{ p.cazador.puntos }}</title></rect>\n              <rect :x=\"21 + i * 34\" :y=\"150 - alto(p.pajaro.puntos)\" width=\"12\" :height=\"alto(p.pajaro.puntos)\" class=\"paj\"><title>{{ p.pajaro.nombre }}: {{ p.pajaro.puntos }}</title></rect>\n              <text :x=\"20 + i * 34\" y=\"165\" text-anchor=\"middle\" font-size=\"9\">{{ p.ganador === 'cazador' ? '🎯' : p.ganador === 'pajaro' ? '🐦' : '·' }}</text>\n            </g>\n          </svg>\n          <table class=\"tabla mt-2\">\n            <thead><tr><th>Fecha</th><th>🎯 Cazador</th><th class=\"text-right\">Pts</th><th>🐦 Pájaro</th><th class=\"text-right\">Pts</th><th>Ganador</th><th>Final</th><th>Escenario</th></tr></thead>\n            <tbody>\n              <tr v-for=\"p in d.ultimas\" :key=\"p.partida_id\" :class=\"{ parada: p.valida === false }\">\n                <td>{{ fecha(p.fecha) }}</td><td>{{ p.cazador.nombre }}</td><td class=\"text-right\">{{ p.cazador.puntos }}</td>\n                <td>{{ p.pajaro.nombre }}</td><td class=\"text-right\">{{ p.pajaro.puntos }}</td>\n                <td>{{ p.ganador === 'cazador' ? '🎯 ' + p.cazador.nombre : p.ganador === 'pajaro' ? '🐦 ' + p.pajaro.nombre : '—' }}</td>\n                <td>{{ motivo(p) }}</td><td>{{ p.escenario }}{{ p.origen === 'simulador' ? ' (sim.)' : '' }}</td>\n              </tr>\n            </tbody>\n          </table>\n        </div>\n\n        <!-- Ficha de un jugador -->\n        <div v-if=\"pestana === 'ficha'\">\n          <v-select v-model=\"jugador\" :items=\"nombres\" label=\"Jugador\" density=\"compact\" variant=\"outlined\" style=\"max-width:300px\" @update:model-value=\"verFicha\"></v-select>\n          <div v-if=\"ficha && ficha.jugador === jugador\">\n            <div class=\"text-body-2 mb-2\">{{ ficha.partidas.length }} partidas · ganadas {{ ficha.partidas.filter(ganada).length }} ·\n              mejor como cazador {{ mejor('cazador') }} · mejor como pájaro {{ mejor('pajaro') }}</div>\n            <table class=\"tabla\">\n              <thead><tr><th>Fecha</th><th>Papel</th><th class=\"text-right\">Pts</th><th>Rival</th><th class=\"text-right\">Pts rival</th><th>Resultado</th></tr></thead>\n              <tbody>\n                <tr v-for=\"p in ficha.partidas\" :key=\"p.partida_id\" :class=\"{ parada: p.valida === false }\">\n                  <td>{{ fecha(p.fecha) }}</td><td>{{ papel(p) === 'cazador' ? '🎯 cazador' : '🐦 pájaro' }}</td>\n                  <td class=\"text-right\">{{ p[papel(p)].puntos }}</td><td>{{ p[otro(p)].nombre }}</td><td class=\"text-right\">{{ p[otro(p)].puntos }}</td>\n                  <td>{{ p.valida === false ? 'parada' : ganada(p) ? '✅ ganada' : '❌ perdida' }}</td>\n                </tr>\n              </tbody>\n            </table>\n          </div>\n        </div>\n      </div>\n    </v-card>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { d: { totales: {}, jugadores: [], cazadores: [], pajaros: [], ultimas: [] }, pestana: 'jugadores', actualizado: '', jugador: null, ficha: null };\n  },\n  computed: {\n    tarjetas() {\n      const t = this.d.totales || {};\n      return [\n        { t: 'Partidas', v: t.validas || 0 },\n        { t: 'Gana el cazador', v: t.gana_cazador || 0 },\n        { t: 'Gana el pájaro', v: t.gana_pajaro || 0 },\n        { t: 'Récord cazador', v: t.record_caz || 0 },\n        { t: 'Récord pájaro', v: t.record_paj || 0 },\n        { t: 'Duración media', v: Math.round(t.duracion_media || 0) + ' s' }\n      ];\n    },\n    grafico() { return (this.d.ultimas || []).slice(0, 15).reverse(); },\n    maximo() { return Math.max(100, ...this.grafico.map((p) => Math.max(p.cazador.puntos, p.pajaro.puntos))); },\n    nombres() { return (this.d.jugadores || []).map((j) => j._id); }\n  },\n  watch: { msg(m) { this.recibir(m); } },\n  mounted() {\n    this.$socket.on('msg-input:' + this.id, this.recibir);\n    if (this.msg) this.recibir(this.msg);\n    this.actualizar();\n  },\n  unmounted() { this.$socket.off('msg-input:' + this.id, this.recibir); },\n  methods: {\n    recibir(m) {\n      if (!m || !m.payload) return;\n      if (m.topic === 'ranking') {\n        const p = m.payload;\n        this.d = { totales: (p.totales && p.totales[0]) || {}, jugadores: p.jugadores || [], cazadores: p.cazadores || [], pajaros: p.pajaros || [], ultimas: p.ultimas || [] };\n        this.actualizado = 'actualizado ' + new Date().toLocaleTimeString('es-ES');\n        if (this.jugador) this.verFicha(this.jugador);\n      } else if (m.topic === 'ficha') this.ficha = m.payload;\n    },\n    actualizar() { this.send({ topic: 'actualizar' }); },\n    verFicha(n) { if (!n) return; this.jugador = n; this.pestana = 'ficha'; this.send({ topic: 'ficha', payload: n }); },\n    medalla(i) { return ['🥇', '🥈', '🥉'][i] || i + 1; },\n    pct(a, b) { return b ? Math.round(100 * a / b) + ' %' : '—'; },\n    fecha(f) { return f ? new Date(f).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : ''; },\n    alto(v) { return Math.max(1, 140 * (v || 0) / this.maximo); },\n    motivo(p) { return { muerte: 'pájaro abatido', tiempo: 'tiempo agotado', parada: 'parada (no cuenta)' }[p.motivo] || p.motivo || ''; },\n    papel(p) { return p.cazador.nombre === this.jugador ? 'cazador' : 'pajaro'; },\n    otro(p) { return this.papel(p) === 'cazador' ? 'pajaro' : 'cazador'; },\n    ganada(p) { return p.ganador === this.papel(p); },\n    mejor(r) { const v = this.ficha.partidas.filter((p) => this.papel(p) === r && p.valida !== false).map((p) => p[r].puntos); return v.length ? Math.max(...v) : '—'; }\n  }\n};\n</script>\n\n<style scoped>\n.consola-ranking .grafico { width: 100%; max-height: 190px; }\n.consola-ranking .caz { fill: #e8572a; }\n.consola-ranking .paj { fill: #2a8de8; }\n.consola-ranking .leyenda { display: inline-block; width: 10px; height: 10px; margin: 0 2px 0 8px; }\n.consola-ranking .leyenda.caz { background: #e8572a; }\n.consola-ranking .leyenda.paj { background: #2a8de8; }\n.consola-ranking tr.parada td { color: #999; font-style: italic; }\n.consola-ranking .tabla { width: 100%; border-collapse: collapse; font-size: 0.875rem; }\n.consola-ranking .tabla th { text-align: left; font-weight: 600; color: #555; border-bottom: 2px solid #d5dbe5; padding: 6px 8px; white-space: nowrap; }\n.consola-ranking .tabla td { border-bottom: 1px solid #edf0f5; padding: 6px 8px; }\n.consola-ranking .tabla th.text-right, .consola-ranking .tabla td.text-right { text-align: right; }\n.consola-ranking .tabla tbody tr:hover { background: #f5f7fb; }\n</style>\n",
+  "storeOutMessages": true,
+  "passthru": false,
+  "resendOnRefresh": true,
+  "templateScope": "local",
+  "className": "",
+  "x": 1240,
+  "y": 1290,
+  "wires": [
+   [
+    "c0501e000000004b"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000000c",
+  "type": "link in",
+  "name": "refrescar ranking",
+  "links": [],
+  "x": 435,
+  "y": 1180,
+  "wires": [
+   [
+    "c0501e0000000047"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000002",
+  "type": "mqtt-broker",
+  "name": "Broker de la consola (local: Mosquitto del Docker)",
+  "broker": "mqtt",
+  "port": "1883",
+  "clientid": "",
+  "autoConnect": true,
+  "usetls": false,
+  "protocolVersion": "4",
+  "keepalive": "60",
+  "cleansession": true,
+  "autoUnsubscribe": true,
+  "birthTopic": "",
+  "birthQos": "0",
+  "birthPayload": "",
+  "birthMsg": {},
+  "closeTopic": "",
+  "closeQos": "0",
+  "closePayload": "",
+  "closeMsg": {},
+  "willTopic": "",
+  "willQos": "0",
+  "willPayload": "",
+  "willMsg": {},
+  "userProps": "",
+  "sessionExpiry": ""
+ },
+ {
+  "id": "c0501e0000000003",
+  "type": "mongodb4-client",
+  "name": "MongoDB de la consola (local: II16_pruebas)",
+  "protocol": "mongodb",
+  "hostname": "mongodb",
+  "port": "27017",
+  "dbName": "II16_pruebas",
+  "appName": "consola-II16",
+  "authSource": "",
+  "authMechanism": "DEFAULT",
+  "tls": false,
+  "tlsCAFile": "",
+  "tlsCertificateKeyFile": "",
+  "tlsInsecure": false,
+  "connectTimeoutMS": "30000",
+  "socketTimeoutMS": "0",
+  "minPoolSize": "0",
+  "maxPoolSize": "100",
+  "maxIdleTimeMS": "0",
+  "uri": "",
+  "advanced": "{}",
+  "uriTabActive": "tab-uri-simple"
+ },
+ {
+  "id": "c0501e0000000004",
+  "type": "ui-base",
+  "name": "Consola II16",
+  "path": "/dashboard",
+  "appIcon": "",
+  "includeClientData": true,
+  "acceptsClientConfig": [
+   "ui-notification",
+   "ui-control"
+  ],
+  "showPathInSidebar": false,
+  "headerContent": "page",
+  "navigationStyle": "default",
+  "titleBarStyle": "default",
+  "showReconnectNotification": true,
+  "notificationDisplayTime": 1,
+  "showDisconnectNotification": true
+ },
+ {
+  "id": "c0501e0000000005",
+  "type": "ui-theme",
+  "name": "Tema de la consola",
+  "colors": {
+   "surface": "#1b2a41",
+   "primary": "#e8572a",
+   "bgPage": "#eef1f6",
+   "groupBg": "#ffffff",
+   "groupOutline": "#d5dbe5"
+  },
+  "sizes": {
+   "density": "default",
+   "pagePadding": "12px",
+   "groupGap": "12px",
+   "groupBorderRadius": "6px",
+   "widgetGap": "12px"
+  }
+ },
+ {
+  "id": "c0501e0000000006",
+  "type": "ui-page",
+  "name": "Partida",
+  "ui": "c0501e0000000004",
+  "path": "/partida",
+  "icon": "gamepad-variant",
+  "layout": "grid",
+  "theme": "c0501e0000000005",
+  "breakpoints": [
+   {
+    "name": "Default",
+    "px": "0",
+    "cols": "3"
+   },
+   {
+    "name": "Tablet",
+    "px": "576",
+    "cols": "6"
+   },
+   {
+    "name": "Small Desktop",
+    "px": "768",
+    "cols": "9"
+   },
+   {
+    "name": "Desktop",
+    "px": "1024",
+    "cols": "12"
+   }
+  ],
+  "order": 1,
+  "className": "",
+  "visible": "true",
+  "disabled": "false"
+ },
+ {
+  "id": "c0501e0000000007",
+  "type": "ui-page",
+  "name": "Ranking",
+  "ui": "c0501e0000000004",
+  "path": "/ranking",
+  "icon": "trophy",
+  "layout": "grid",
+  "theme": "c0501e0000000005",
+  "breakpoints": [
+   {
+    "name": "Default",
+    "px": "0",
+    "cols": "3"
+   },
+   {
+    "name": "Tablet",
+    "px": "576",
+    "cols": "6"
+   },
+   {
+    "name": "Small Desktop",
+    "px": "768",
+    "cols": "9"
+   },
+   {
+    "name": "Desktop",
+    "px": "1024",
+    "cols": "12"
+   }
+  ],
+  "order": 2,
+  "className": "",
+  "visible": "true",
+  "disabled": "false"
+ },
+ {
+  "id": "c0501e0000000008",
+  "type": "ui-group",
+  "name": "Partida",
+  "page": "c0501e0000000006",
+  "width": "12",
+  "height": "1",
+  "order": 1,
+  "showTitle": false,
+  "className": "",
+  "visible": "true",
+  "disabled": "false",
+  "groupType": "default"
+ },
+ {
+  "id": "c0501e0000000009",
+  "type": "ui-group",
+  "name": "Ranking",
+  "page": "c0501e0000000007",
+  "width": "12",
+  "height": "1",
+  "order": 1,
+  "showTitle": false,
+  "className": "",
+  "visible": "true",
+  "disabled": "false",
+  "groupType": "default"
+ }
+]

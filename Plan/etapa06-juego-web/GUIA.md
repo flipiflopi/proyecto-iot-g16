@@ -1,20 +1,79 @@
-# Etapa 6 — Juego (lógica y web en la base) + dashboard en Node-RED
+# Etapa 6 — La consola: el juego dentro de la ESP32 base
 
-> **Estado: BORRADOR SIN TERMINAR ⚠️** — Falta el código y la guía detallada.
-> Hay que revisarla y completarla **cuando se cierre la etapa 2 (prueba 08, que ya da la página base)**, porque depende de sus resultados.
+> **Estado: código completo 🟡, pruebas en placa pendientes.** El firmware de la consola y el del mando compilan
+> (ESP32-C3, core 3.3). El flujo de datos con Node-RED y MongoDB está probado con la [consola simulada](../etapa07-base-de-datos/nodered/simulador_consola.py).
+> Falta probarlo con las placas (pasos de abajo).
 
-## Objetivo
-El juego "Cazador vs. Pájaro": la **lógica corre en la base** y la página web la **sirve la base** (WebSocket a 50 Hz).
-Node-RED hace el **dashboard** de gestión (jugadores, roles, duración, historial). Ver [../ARQUITECTURA.md](../ARQUITECTURA.md).
+## Idea: una "consola" de verdad
+La ESP32 base **es el juego**: tiene las reglas, el tiempo, los impactos y los puntos en su memoria, manda la vibración
+a los mandos y **registra todos los datos de cada partida**, que envía a la base de datos al terminar. El PC solo **muestra** el juego
+(navegador) y Node-RED solo **configura y guarda** (dashboards + MongoDB). Contrato entre las partes: [CONTRATO-MQTT.md](../CONTRATO-MQTT.md).
 
-## Tareas previstas
-- [ ] Partir de la página `/etapa2` (prueba 08) y de la de la prueba 09, servida por la base
-- [ ] **Mando virtual con el ratón** para desarrollar sin placas
-- [ ] Escenario, punto de mira del cazador, pájaro pilotado
-- [ ] Detección de impacto (la decide un solo sitio: la **base**)
-- [ ] Dashboard Node-RED (`@flowfuse/node-red-dashboard`): nombres, quién es cazador/pájaro, duración, iniciar; recibe `II16/juego/resultado` y lo guarda en MongoDB
-- [ ] Partida según [REGLAS.md](REGLAS.md) (propuesta: 60 s, 3 vidas, puntos según el tiempo, cargador, turbo); impacto → vibración en los dos mandos
-- [ ] Escenarios cargados desde MongoDB (etapa 7)
+```
+ Cazador --ESP-NOW-->  ┌──────────── CONSOLA (ESP32-C3 base) ────────────┐  --WebSocket 50 Hz-->  Navegador (solo dibuja)
+ Pájaro  --ESP-NOW-->  │ juego.cpp  reglas, tiempo, impactos, puntos     │
+         <-vibración-  │ mandos.cpp ESP-NOW, vibración/LED, mando virtual│  <--config/orden/ack--  Node-RED
+                       │ registro   config y partidas en flash, JSON     │  --estado/evento/resultado-->  (dashboards + MongoDB)
+                       │ web.cpp    página, WebSocket, /api/estado        │
+                       │ red.cpp    WiFi + MQTT                           │
+                       └──────────────────────────────────────────────────┘
+```
+
+## Archivos
+| Carpeta / archivo | Qué es |
+|---|---|
+| `Consola/Consola.ino` | Solo une los módulos: tarea del juego a 50 Hz + `loop()` con MQTT, botón y LED |
+| `Consola/config.h` | **Lo único que se toca para otro equipo**: grupo (`II16`), pines, tiempos, opciones |
+| `Consola/protocolo.h` | Mensajes ESP-NOW (el mismo archivo está en `MandoConsola`) |
+| `Consola/juego.h/.cpp` | Toda la lógica del juego, **C++ puro** (sin WiFi ni Arduino): se puede llevar a otra placa o probar en un PC |
+| `Consola/mandos.h/.cpp` | Emparejamiento, orientación, órdenes de vibración/LED, mando virtual |
+| `Consola/registro.h/.cpp` | Config (JSON ↔ flash), registro de la partida, partidas pendientes de confirmar |
+| `Consola/red.h/.cpp` | WiFi (cliente del hotspot/router) y MQTT con LWT |
+| `Consola/web.h/.cpp`, `pagina.h` | Servidor web, WebSocket `/ws`, `/api/estado`, `/api/config` y la página que dibuja |
+| `MandoConsola/` | El `MandoIMU` de la etapa 3 + obedece a la consola (vibración y LED). Sin juego dentro |
+| [REGLAS.md](REGLAS.md) | Reglas y puntuación |
+
+## Qué hace la consola
+- **Partida:** cuenta atrás de 3 s → juego → fin por muerte del pájaro, por tiempo o parada a mano.
+- **Cazador:** la mira sigue al yaw/pitch; gatillo = disparo (cadencia mínima, cargador). **Recarga** apuntando al suelo 1 s.
+- **Pájaro:** se pilota inclinando el mando (roll = izquierda/derecha, pitch = subir/bajar); botón = **turbo** (su LED: verde listo, rojo recargando).
+- **Vibración** (la decide la consola): impacto (corta en el cazador, larga en el pájaro), cargador vacío (doble),
+  "te están apuntando" (suave en el pájaro), fin (triple en los dos).
+- **LED de la consola:** azul esperando · amarillo cuenta atrás · verde jugando · naranja gana el cazador · celeste gana el pájaro · morado parada.
+- **Sin Node-RED también funciona:** botón **BOOT** de la consola = iniciar/parar, con la última config guardada en la flash.
+- **Registro:** al terminar, genera el JSON completo de la partida (jugadores, puntos, impactos con su segundo, disparos, precisión,
+  recargas, turbos, vidas, ganador, config usada, paquetes perdidos de cada mando), lo guarda en la flash y lo manda por MQTT
+  hasta que Node-RED confirma que está en MongoDB.
+
+## Cómo probarlo
+**Librerías** (Gestor de librerías): *ESP Async WebServer* y *Async TCP* (de **ESP32Async**), *PubSubClient*, *ArduinoJson* 7 y,
+para los mandos, *MPU6050* de Electronic Cats.
+Si el Arduino IDE da errores de ruta larga, copiad las carpetas `Consola` y `MandoConsola` a `Documentos\Arduino\`.
+
+### 1. Consola sola, sin mandos (mando virtual)
+1. En `Consola/`, copiad `secrets.example.h` como `secrets.h` y rellenadlo (hotspot 2,4 GHz WPA2; MQTT del grupo o el Mosquitto del PC).
+2. Subid `Consola.ino` a la placa base. Monitor serie (115200): sale la IP.
+3. En el PC (misma WiFi) abrid `http://<IP>/?virtual=1`: **ratón** = mira del cazador (clic = disparar, tecla **R** = recargar),
+   **flechas/WASD** = pájaro, **espacio** = turbo.
+4. Monitor serie: `i` = iniciar, `p` = parar, `s` = estado. O el botón BOOT.
+5. ✅ Se juega una partida completa y al final sale `[PARTIDA] ... terminada -> resultado enviado` con el JSON.
+
+### 2. Con los mandos
+1. Subid `MandoConsola.ino` a cada mando con `ID_MANDO 1` (cazador) y `2` (pájaro). `SENSOR_SIMULADO 1` si aún no tiene IMU.
+2. Encended la consola primero; los mandos la encuentran solos (LED azul → verde).
+3. Abrid `http://<IP>/` (sin `?virtual`): la página muestra "Mandos: cazador ✔ pájaro ✔".
+4. ✅ Al acertar vibran los dos mandos; el LED del pájaro cambia con el turbo.
+
+### 3. Con Node-RED y MongoDB
+Ver [etapa 7](../etapa07-base-de-datos/GUIA.md): dashboard **Partida** para elegir jugadores y opciones e iniciar, y **Ranking**.
+
+## Tareas
+- [x] Lógica del juego en la consola (REGLAS.md), página servida por la consola, mando virtual con ratón/teclado
+- [x] Impacto decidido en un solo sitio (la consola) → vibración en los mandos por ESP-NOW
+- [x] Registro de la partida y envío garantizado a Node-RED (flash + reintentos + ack)
+- [x] Configuración desde Node-RED (retenida) guardada en la flash de la consola
+- [ ] Probar en placa: consola sola con `?virtual=1`, después con los dos mandos (pasos 1 y 2)
+- [ ] Ajustar jugando: sensibilidad de la mira, velocidad del pájaro, radio (se cambian desde el dashboard, sin recompilar)
 
 ## Terminada cuando
-Se puede jugar una partida completa con los mandos simulados o con el ratón.
+Se juega una partida completa con los mandos (o el ratón) y la partida aparece en MongoDB y en el ranking.

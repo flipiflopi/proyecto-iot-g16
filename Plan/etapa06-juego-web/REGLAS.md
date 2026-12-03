@@ -40,11 +40,13 @@ Sin estas reglas, el cazador gana disparando sin parar:
 | Pájaro a menos de ~10° del punto de mira | — | vibración suave ("te están apuntando") | — |
 
 ## Quién decide el impacto
-Lo decide **solo el juego** (la página web), que es quien conoce dónde está todo en pantalla.
-El juego avisa a Node-RED, Node-RED le envía la orden de vibración a la base por MQTT y lo registra en MongoDB (etapa 7).
+Lo decide **solo la consola** (la ESP32 base, `Consola/juego.cpp`): tiene la posición de la mira y del pájaro en su propio
+"mundo" de 900 × 520 px, que la página solo dibuja escalado. La consola manda la vibración a los mandos directamente por ESP-NOW
+(sin pasar por el PC) y, al terminar, el registro de la partida a Node-RED, que lo guarda en MongoDB (etapa 7).
 
 ## Parámetros configurables
-Se guardan con cada **escenario** en MongoDB, así cada escenario puede tener su propia dificultad:
+Se eligen en el **dashboard "Partida"** de Node-RED (con presets fácil/normal/difícil), la consola los guarda en su flash
+y se guardan con cada partida en MongoDB. Lista completa y rangos en [CONTRATO-MQTT.md](../CONTRATO-MQTT.md#config-node-red--consola):
 
 | Parámetro | Valor inicial |
 |---|---|

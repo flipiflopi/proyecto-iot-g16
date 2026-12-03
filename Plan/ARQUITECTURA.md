@@ -38,7 +38,12 @@ El PC con el navegador y Node-RED se conecta a esa misma WiFi.
   pero necesita el PC y el puente Python en el camino de tiempo real. **Queda como plan B** si la prueba 09 falla.
 - **Mandos por WiFi directamente al PC:** más latencia y jitter, dependencia del router y más consumo de batería.
 
-## MQTT entre Node-RED y la base (propuesta, a cerrar en las etapas 5-7)
+## MQTT entre Node-RED y la base
+> **Cerrado el 2026-12-03:** el contrato completo (topics, JSON, entrega garantizada de resultados) está en
+> [CONTRATO-MQTT.md](CONTRATO-MQTT.md). El firmware de la consola está en [etapa06-juego-web/Consola](etapa06-juego-web/Consola)
+> y el flujo de Node-RED con los dos dashboards en [etapa07-base-de-datos/nodered](etapa07-base-de-datos/nodered).
+
+Resumen (propuesta original):
 Respetando los topics obligatorios `II16/...`:
 
 | Sentido | Topic (propuesta) | Contenido |
