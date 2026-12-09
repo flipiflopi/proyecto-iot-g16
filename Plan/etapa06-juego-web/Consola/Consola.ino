@@ -306,21 +306,46 @@ void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
     Serial.printf("[MQTT] Config: %s (cazador) vs %s (pájaro), %u s, escenario %s\n", c.cazador, c.pajaro, c.duracion_s, c.escenario);
     publicarEventoSimple("config", (String("\"config\":") + Registro::configAJson(c)).c_str());
   } else if (strcmp(sufijo, SUF_ORDEN) == 0) {
-    // Acepta texto ("iniciar") o JSON ({"orden":"iniciar"})
-    String orden = txt;
+    // Acepta texto ("iniciar") o JSON ({"orden":"iniciar"}). Vibrar y LED necesitan JSON:
+    //   {"orden":"vibrar","mando":"cazador","patron":"triple"}   {"orden":"led","mando":"pajaro","color":"rojo"}
+    String orden = txt, mando = "", valor = "", origen = "node-red";
     if (txt.startsWith("{")) {
       JsonDocument d;
-      if (!deserializeJson(d, txt) && d["orden"].is<const char *>()) orden = d["orden"].as<const char *>();
+      if (!deserializeJson(d, txt)) {
+        if (d["orden"].is<const char *>()) orden = d["orden"].as<const char *>();
+        if (d["mando"].is<const char *>()) mando = d["mando"].as<const char *>();
+        if (d["patron"].is<const char *>()) valor = d["patron"].as<const char *>();
+        if (d["color"].is<const char *>()) valor = d["color"].as<const char *>();
+        if (d["origen"].is<const char *>()) origen = d["origen"].as<const char *>();
+      }
     }
-    orden.toLowerCase();
-    Serial.printf("[MQTT] Orden: %s\n", orden.c_str());
+    orden.toLowerCase(); mando.toLowerCase(); valor.toLowerCase();
+    Serial.printf("[MQTT] Orden: %s %s %s (%s)\n", orden.c_str(), mando.c_str(), valor.c_str(), origen.c_str());
+    uint8_t idMando = mando == "cazador" ? MANDO_CAZADOR : (mando == "pajaro" || mando == "pájaro") ? MANDO_PAJARO : 0;
+    bool ok = true;
     if (orden == "iniciar" || orden == "start") ordenar(ORD_INICIAR);
     else if (orden == "parar" || orden == "stop") ordenar(ORD_PARAR);
     else if (orden == "reiniciar" || orden == "reset") ordenar(ORD_REINICIAR);
     else if (orden == "estado") Red::publicar(SUF_ESTADO, estadoJson().c_str(), true);
     else if (orden == "reiniciar_consola") { delay(200); ESP.restart(); }
-    else { Serial.println("[MQTT] Orden desconocida"); return; }
-    publicarEventoSimple("orden", (String("\"orden\":\"") + orden + "\",\"origen\":\"node-red\"").c_str());
+    else if (orden == "vibrar") {
+      static const char *pat[] = {"", "corta", "doble", "larga", "triple", "suave"};
+      uint8_t p = VIB_CORTA;
+      for (uint8_t i = 1; i <= VIB_SUAVE; i++) if (valor == pat[i]) p = i;
+      ok = idMando && Mandos::ordenar(idMando, ACC_VIBRAR, p);
+    } else if (orden == "led") {
+      static const char *col[] = {"auto", "verde", "rojo", "azul", "amarillo", "blanco", "apagado"};
+      uint8_t c = LED_AUTO;
+      for (uint8_t i = 0; i <= LED_APAGADO; i++) if (valor == col[i]) c = i;
+      ok = idMando && Mandos::ordenar(idMando, ACC_LED, c);
+    } else if (orden == "actualizar") {
+      Serial.println("[MQTT] FOTA: se implementa en la etapa 9");
+      ok = false;
+    } else { Serial.println("[MQTT] Orden desconocida"); return; }
+    String extra = String("\"orden\":\"") + orden + "\",\"origen\":\"" + origen + "\",\"ok\":" + (ok ? "true" : "false");
+    if (mando.length()) extra += String(",\"mando\":\"") + mando + "\"";
+    if (valor.length()) extra += String(",\"valor\":\"") + valor + "\"";
+    publicarEventoSimple("orden", extra.c_str());
   } else if (strcmp(sufijo, SUF_ACK) == 0) {
     JsonDocument d;
     const char *id = nullptr;

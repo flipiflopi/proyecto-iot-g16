@@ -9,6 +9,14 @@
  },
  {
   "id": "c0501e0000000010",
+  "type": "tab",
+  "label": "Consola II16 - Telegram",
+  "disabled": false,
+  "env": [],
+  "info": "Bot y canal de Telegram (etapa 8, Plan/etapa08-telegram/GUIA.md). Necesita node-red-contrib-telegrambot.\nEl token va en el nodo de configuración \"Bot de la consola\"; el canal y los autorizados, en «⚙ Configuración de Telegram»."
+ },
+ {
+  "id": "c0501e0000000016",
   "type": "comment",
   "x": 330,
   "y": 40,
@@ -18,7 +26,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000012",
+  "id": "c0501e0000000018",
   "type": "mongodb4",
   "x": 700,
   "y": 100,
@@ -32,13 +40,13 @@
   "name": "updateOne partidas (upsert)",
   "wires": [
    [
-    "c0501e0000000011"
+    "c0501e0000000017"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000013",
+  "id": "c0501e0000000019",
   "type": "function",
   "x": 440,
   "y": 100,
@@ -52,13 +60,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000012"
+    "c0501e0000000018"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000014",
+  "id": "c0501e000000001a",
   "type": "mqtt in",
   "x": 180,
   "y": 100,
@@ -73,13 +81,13 @@
   "inputs": 0,
   "wires": [
    [
-    "c0501e0000000013"
+    "c0501e0000000019"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000015",
+  "id": "c0501e000000001b",
   "type": "mqtt out",
   "x": 1220,
   "y": 60,
@@ -97,13 +105,13 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000011",
+  "id": "c0501e0000000017",
   "type": "function",
   "x": 960,
   "y": 100,
   "name": "ack + avisos",
-  "func": "// Ya está en MongoDB: ack a la consola, aviso al dashboard, alta de jugadores, log y ranking\nconst p = msg.partida;\nconst nueva = !!(msg.payload && msg.payload.upsertedCount);\nflow.set('ultimo', p);\nnode.status({ fill: 'green', shape: 'dot', text: p.partida_id + (nueva ? ' guardada' : ' (repetida, no se duplica)') });\nreturn [\n    { payload: { partida_id: p.partida_id, guardado: true } },\n    { topic: 'ultimo', payload: p },\n    { payload: [p.cazador.nombre, p.pajaro.nombre] },\n    { payload: { tipo: 'partida_guardada', origen: 'node-red', partida_id: p.partida_id,\n                 datos: { cazador: p.cazador.nombre, pajaro: p.pajaro.nombre, ganador: p.ganador,\n                          puntos_cazador: p.cazador.puntos, puntos_pajaro: p.pajaro.puntos, repetida: !nueva } } },\n    { topic: 'actualizar' }\n];",
-  "outputs": 5,
+  "func": "// Ya está en MongoDB: ack a la consola, aviso al dashboard, alta de jugadores, log y ranking\nconst p = msg.partida;\nconst nueva = !!(msg.payload && msg.payload.upsertedCount);\nflow.set('ultimo', p);\nnode.status({ fill: 'green', shape: 'dot', text: p.partida_id + (nueva ? ' guardada' : ' (repetida, no se duplica)') });\nreturn [\n    { payload: { partida_id: p.partida_id, guardado: true } },\n    { topic: 'ultimo', payload: p },\n    { payload: [p.cazador.nombre, p.pajaro.nombre] },\n    { payload: { tipo: 'partida_guardada', origen: 'node-red', partida_id: p.partida_id,\n                 datos: { cazador: p.cazador.nombre, pajaro: p.pajaro.nombre, ganador: p.ganador,\n                          puntos_cazador: p.cazador.puntos, puntos_pajaro: p.pajaro.puntos, repetida: !nueva } } },\n    { topic: 'actualizar' },\n    nueva ? { payload: p } : null        // solo las nuevas van al canal de Telegram\n];",
+  "outputs": 6,
   "timeout": 0,
   "noerr": 0,
   "initialize": "",
@@ -111,25 +119,28 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000015"
+    "c0501e000000001b"
    ],
    [
-    "c0501e0000000016"
+    "c0501e000000001c"
    ],
    [
-    "c0501e0000000017"
+    "c0501e000000001d"
    ],
    [
-    "c0501e0000000018"
+    "c0501e000000001e"
    ],
    [
-    "c0501e0000000019"
+    "c0501e000000001f"
+   ],
+   [
+    "c0501e0000000020"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000016",
+  "id": "c0501e000000001c",
   "type": "link out",
   "name": "al dashboard Partida",
   "mode": "link",
@@ -142,7 +153,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000017",
+  "id": "c0501e000000001d",
   "type": "link out",
   "name": "alta de jugadores",
   "mode": "link",
@@ -155,7 +166,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000018",
+  "id": "c0501e000000001e",
   "type": "link out",
   "name": "al log",
   "mode": "link",
@@ -168,7 +179,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000019",
+  "id": "c0501e000000001f",
   "type": "link out",
   "name": "refrescar ranking",
   "mode": "link",
@@ -181,7 +192,20 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001a",
+  "id": "c0501e0000000020",
+  "type": "link out",
+  "name": "Telegram: partida nueva",
+  "mode": "link",
+  "links": [
+   "c0501e0000000011"
+  ],
+  "x": 1185,
+  "y": 260,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000021",
   "type": "debug",
   "x": 560,
   "y": 170,
@@ -198,24 +222,24 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001b",
+  "id": "c0501e0000000022",
   "type": "catch",
   "x": 180,
   "y": 170,
   "name": "Errores al guardar",
   "scope": [
-   "c0501e0000000012"
+   "c0501e0000000018"
   ],
   "uncaught": false,
   "wires": [
    [
-    "c0501e000000001a"
+    "c0501e0000000021"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001c",
+  "id": "c0501e0000000023",
   "type": "comment",
   "x": 300,
   "y": 280,
@@ -225,7 +249,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001d",
+  "id": "c0501e0000000024",
   "type": "mongodb4",
   "x": 700,
   "y": 320,
@@ -243,7 +267,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001e",
+  "id": "c0501e0000000025",
   "type": "function",
   "x": 440,
   "y": 320,
@@ -257,13 +281,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000001d"
+    "c0501e0000000024"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000001f",
+  "id": "c0501e0000000027",
   "type": "mqtt in",
   "x": 180,
   "y": 320,
@@ -278,13 +302,27 @@
   "inputs": 0,
   "wires": [
    [
-    "c0501e000000001e"
+    "c0501e0000000025",
+    "c0501e0000000026"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000020",
+  "id": "c0501e0000000026",
+  "type": "link out",
+  "name": "Telegram: eventos",
+  "mode": "link",
+  "links": [
+   "c0501e0000000013"
+  ],
+  "x": 445,
+  "y": 280,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000028",
   "type": "function",
   "x": 440,
   "y": 360,
@@ -298,7 +336,7 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000001d"
+    "c0501e0000000024"
    ]
   ],
   "z": "c0501e0000000001"
@@ -312,13 +350,13 @@
   "y": 360,
   "wires": [
    [
-    "c0501e0000000020"
+    "c0501e0000000028"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000021",
+  "id": "c0501e0000000029",
   "type": "comment",
   "x": 320,
   "y": 420,
@@ -328,12 +366,12 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000025",
+  "id": "c0501e000000002e",
   "type": "function",
   "x": 440,
   "y": 460,
   "name": "Estado",
-  "func": "// Guarda el último estado; al log solo los cambios de fase (no cada segundo)\nconst e = msg.payload;\nif (!e || typeof e !== 'object') return null;\nconst antes = flow.get('estado');\nflow.set('estado', e);\nflow.set('conexion', { online: true, consola: e.consola, ip: e.ip });\nlet log = null;\nif (!antes || antes.fase !== e.fase)\n    log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };\nnode.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text: e.fase + ' ' + (e.restante_s ?? '') });\nreturn [{ topic: 'estado', payload: e }, log];",
+  "func": "// Guarda el último estado; al log solo los cambios de fase (no cada segundo)\nconst e = msg.payload;\nif (!e || typeof e !== 'object') return null;\nconst antes = flow.get('estado');\nflow.set('estado', e);\nflow.set('conexion', { online: true, consola: e.consola, ip: e.ip });\nglobal.set('consola_estado', e);              // para la pestaña de Telegram\nglobal.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });\nlet log = null;\nif (!antes || antes.fase !== e.fase)\n    log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };\nnode.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text: e.fase + ' ' + (e.restante_s ?? '') });\nreturn [{ topic: 'estado', payload: e }, log];",
   "outputs": 2,
   "timeout": 0,
   "noerr": 0,
@@ -342,16 +380,16 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000022"
+    "c0501e000000002a"
    ],
    [
-    "c0501e0000000023"
+    "c0501e000000002b"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000026",
+  "id": "c0501e000000002f",
   "type": "mqtt in",
   "x": 180,
   "y": 460,
@@ -366,19 +404,19 @@
   "inputs": 0,
   "wires": [
    [
-    "c0501e0000000025"
+    "c0501e000000002e"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000027",
+  "id": "c0501e0000000030",
   "type": "function",
   "x": 440,
   "y": 510,
   "name": "Conexión",
-  "func": "// Consola en línea / fuera de línea (LWT del broker)\nconst c = msg.payload || {};\nflow.set('conexion', c);\nnode.status({ fill: c.online ? 'green' : 'red', shape: 'dot', text: c.online ? 'en línea ' + (c.ip || '') : 'sin conexión' });\nreturn [{ topic: 'conexion', payload: c },\n        { payload: { tipo: c.online ? 'consola_conectada' : 'consola_desconectada', origen: c.consola || 'consola', datos: c } }];",
-  "outputs": 2,
+  "func": "// Consola en línea / fuera de línea (LWT del broker)\nconst c = msg.payload || {};\nconst antes = global.get('consola_conexion');\nflow.set('conexion', c);\nglobal.set('consola_conexion', c);\nnode.status({ fill: c.online ? 'green' : 'red', shape: 'dot', text: c.online ? 'en línea ' + (c.ip || '') : 'sin conexión' });\nreturn [{ topic: 'conexion', payload: c },\n        { payload: { tipo: c.online ? 'consola_conectada' : 'consola_desconectada', origen: c.consola || 'consola', datos: c } },\n        (!antes || !!antes.online !== !!c.online) ? { payload: c } : null];   // al canal solo si cambia",
+  "outputs": 3,
   "timeout": 0,
   "noerr": 0,
   "initialize": "",
@@ -386,16 +424,32 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000022"
+    "c0501e000000002a"
    ],
    [
-    "c0501e0000000024"
+    "c0501e000000002c"
+   ],
+   [
+    "c0501e000000002d"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000028",
+  "id": "c0501e000000002d",
+  "type": "link out",
+  "name": "Telegram: conexión",
+  "mode": "link",
+  "links": [
+   "c0501e0000000012"
+  ],
+  "x": 645,
+  "y": 570,
+  "wires": [],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000031",
   "type": "mqtt in",
   "x": 180,
   "y": 510,
@@ -410,13 +464,13 @@
   "inputs": 0,
   "wires": [
    [
-    "c0501e0000000027"
+    "c0501e0000000030"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000022",
+  "id": "c0501e000000002a",
   "type": "link out",
   "name": "al dashboard Partida",
   "mode": "link",
@@ -429,7 +483,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000023",
+  "id": "c0501e000000002b",
   "type": "link out",
   "name": "al log",
   "mode": "link",
@@ -442,7 +496,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000024",
+  "id": "c0501e000000002c",
   "type": "link out",
   "name": "al log",
   "mode": "link",
@@ -455,7 +509,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000029",
+  "id": "c0501e0000000032",
   "type": "comment",
   "x": 360,
   "y": 600,
@@ -465,7 +519,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002a",
+  "id": "c0501e0000000033",
   "type": "mqtt out",
   "x": 1080,
   "y": 640,
@@ -483,7 +537,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002b",
+  "id": "c0501e0000000034",
   "type": "mqtt out",
   "x": 1080,
   "y": 690,
@@ -501,7 +555,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002c",
+  "id": "c0501e0000000035",
   "type": "mongodb4",
   "x": 1080,
   "y": 730,
@@ -519,13 +573,13 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000035",
+  "id": "c0501e000000003e",
   "type": "function",
   "x": 820,
   "y": 680,
   "name": "Guardar y enviar config",
-  "func": "// Config elegida en el dashboard: se guarda (flow + MongoDB) y va a la consola (retenida)\nconst c = msg.payload;\nflow.set('config', c);\nreturn [\n    { payload: c },\n    { payload: [ { _id: 'actual' }, { $set: { ...c, actualizada: new Date() } }, { upsert: true } ] },\n    { payload: [c.cazador, c.pajaro] },\n    { payload: { tipo: 'config_enviada', origen: 'dashboard', datos: c } }\n];",
-  "outputs": 4,
+  "func": "// Config elegida en el dashboard: se guarda (flow + MongoDB) y va a la consola (retenida)\nconst c = msg.payload;\nflow.set('config', c);\nglobal.set('consola_config', c);\nreturn [\n    { payload: c },\n    { payload: [ { _id: 'actual' }, { $set: { ...c, actualizada: new Date() } }, { upsert: true } ] },\n    { payload: [c.cazador, c.pajaro] },\n    { payload: { tipo: 'config_enviada', origen: msg.origen || 'dashboard', datos: c } },\n    { topic: 'config', payload: c }      // todos los dashboards abiertos ven la config nueva\n];",
+  "outputs": 5,
   "timeout": 0,
   "noerr": 0,
   "initialize": "",
@@ -533,22 +587,53 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000002a"
+    "c0501e0000000033"
    ],
    [
-    "c0501e000000002c"
+    "c0501e0000000035"
    ],
    [
-    "c0501e000000002d"
+    "c0501e0000000036"
    ],
    [
-    "c0501e0000000031"
+    "c0501e000000003a"
+   ],
+   [
+    "c0501e000000000a"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000031",
+  "id": "c0501e0000000014",
+  "type": "link in",
+  "name": "config desde Telegram",
+  "links": [],
+  "x": 645,
+  "y": 640,
+  "wires": [
+   [
+    "c0501e000000003e"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e0000000015",
+  "type": "link in",
+  "name": "orden desde Telegram",
+  "links": [],
+  "x": 925,
+  "y": 730,
+  "wires": [
+   [
+    "c0501e0000000034"
+   ]
+  ],
+  "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000003a",
   "type": "link out",
   "name": "al log",
   "mode": "link",
@@ -561,7 +646,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000036",
+  "id": "c0501e000000003f",
   "type": "function",
   "x": 600,
   "y": 680,
@@ -575,16 +660,16 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000035"
+    "c0501e000000003e"
    ],
    [
-    "c0501e000000002b"
+    "c0501e0000000034"
    ],
    [
-    "c0501e000000002d"
+    "c0501e0000000036"
    ],
    [
-    "c0501e000000002e"
+    "c0501e0000000037"
    ]
   ],
   "z": "c0501e0000000001"
@@ -610,7 +695,7 @@
   "y": 680,
   "wires": [
    [
-    "c0501e0000000036"
+    "c0501e000000003f"
    ]
   ],
   "z": "c0501e0000000001"
@@ -630,7 +715,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002d",
+  "id": "c0501e0000000036",
   "type": "function",
   "x": 360,
   "y": 820,
@@ -644,13 +729,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000032"
+    "c0501e000000003b"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000032",
+  "id": "c0501e000000003b",
   "type": "mongodb4",
   "x": 580,
   "y": 820,
@@ -664,13 +749,13 @@
   "name": "upsert jugadores",
   "wires": [
    [
-    "c0501e0000000034"
+    "c0501e000000003d"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000034",
+  "id": "c0501e000000003d",
   "type": "trigger",
   "x": 780,
   "y": 820,
@@ -689,13 +774,13 @@
   "outputs": 1,
   "wires": [
    [
-    "c0501e0000000033"
+    "c0501e000000003c"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000033",
+  "id": "c0501e000000003c",
   "type": "function",
   "x": 960,
   "y": 820,
@@ -709,7 +794,7 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000002e"
+    "c0501e0000000037"
    ]
   ],
   "z": "c0501e0000000001"
@@ -723,13 +808,13 @@
   "y": 820,
   "wires": [
    [
-    "c0501e000000002d"
+    "c0501e0000000036"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002e",
+  "id": "c0501e0000000037",
   "type": "function",
   "x": 360,
   "y": 880,
@@ -743,13 +828,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000002f"
+    "c0501e0000000038"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000002f",
+  "id": "c0501e0000000038",
   "type": "mongodb4",
   "x": 580,
   "y": 880,
@@ -763,13 +848,13 @@
   "name": "find jugadores",
   "wires": [
    [
-    "c0501e0000000030"
+    "c0501e0000000039"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000030",
+  "id": "c0501e0000000039",
   "type": "function",
   "x": 800,
   "y": 880,
@@ -789,7 +874,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000037",
+  "id": "c0501e0000000040",
   "type": "comment",
   "x": 340,
   "y": 950,
@@ -799,12 +884,12 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000038",
+  "id": "c0501e0000000041",
   "type": "function",
   "x": 820,
   "y": 990,
   "name": "flow.config",
-  "func": "if (msg.payload && msg.payload[0]) flow.set('config', msg.payload[0]);\nreturn null;",
+  "func": "if (msg.payload && msg.payload[0]) { flow.set('config', msg.payload[0]); global.set('consola_config', msg.payload[0]); }\nreturn null;",
   "outputs": 1,
   "timeout": 0,
   "noerr": 0,
@@ -817,7 +902,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000039",
+  "id": "c0501e0000000042",
   "type": "mongodb4",
   "x": 600,
   "y": 990,
@@ -831,13 +916,13 @@
   "name": "find configuracion",
   "wires": [
    [
-    "c0501e0000000038"
+    "c0501e0000000041"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003a",
+  "id": "c0501e0000000043",
   "type": "function",
   "x": 380,
   "y": 990,
@@ -851,13 +936,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000039"
+    "c0501e0000000042"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003b",
+  "id": "c0501e0000000044",
   "type": "function",
   "x": 820,
   "y": 1030,
@@ -875,7 +960,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003c",
+  "id": "c0501e0000000045",
   "type": "mongodb4",
   "x": 600,
   "y": 1030,
@@ -889,13 +974,13 @@
   "name": "find última partida",
   "wires": [
    [
-    "c0501e000000003b"
+    "c0501e0000000044"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003d",
+  "id": "c0501e0000000046",
   "type": "function",
   "x": 380,
   "y": 1030,
@@ -909,13 +994,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e000000003c"
+    "c0501e0000000045"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003e",
+  "id": "c0501e0000000047",
   "type": "inject",
   "x": 150,
   "y": 1010,
@@ -928,14 +1013,14 @@
   "topic": "",
   "wires": [
    [
-    "c0501e000000003a",
-    "c0501e000000003d"
+    "c0501e0000000043",
+    "c0501e0000000046"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000003f",
+  "id": "c0501e0000000048",
   "type": "comment",
   "x": 360,
   "y": 1100,
@@ -945,7 +1030,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000042",
+  "id": "c0501e000000004b",
   "type": "mongodb4",
   "x": 860,
   "y": 1140,
@@ -959,13 +1044,13 @@
   "name": "find ultimas",
   "wires": [
    [
-    "c0501e0000000040"
+    "c0501e0000000049"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000043",
+  "id": "c0501e000000004c",
   "type": "mongodb4",
   "x": 860,
   "y": 1180,
@@ -979,13 +1064,13 @@
   "name": "aggregate cazadores",
   "wires": [
    [
-    "c0501e0000000040"
+    "c0501e0000000049"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000044",
+  "id": "c0501e000000004d",
   "type": "mongodb4",
   "x": 860,
   "y": 1220,
@@ -999,13 +1084,13 @@
   "name": "aggregate pajaros",
   "wires": [
    [
-    "c0501e0000000040"
+    "c0501e0000000049"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000045",
+  "id": "c0501e000000004e",
   "type": "mongodb4",
   "x": 860,
   "y": 1260,
@@ -1019,13 +1104,13 @@
   "name": "aggregate jugadores",
   "wires": [
    [
-    "c0501e0000000040"
+    "c0501e0000000049"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000046",
+  "id": "c0501e000000004f",
   "type": "mongodb4",
   "x": 860,
   "y": 1300,
@@ -1039,13 +1124,13 @@
   "name": "aggregate totales",
   "wires": [
    [
-    "c0501e0000000040"
+    "c0501e0000000049"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000047",
+  "id": "c0501e0000000050",
   "type": "function",
   "x": 620,
   "y": 1220,
@@ -1059,25 +1144,25 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000042"
+    "c0501e000000004b"
    ],
    [
-    "c0501e0000000043"
+    "c0501e000000004c"
    ],
    [
-    "c0501e0000000044"
+    "c0501e000000004d"
    ],
    [
-    "c0501e0000000045"
+    "c0501e000000004e"
    ],
    [
-    "c0501e0000000046"
+    "c0501e000000004f"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000040",
+  "id": "c0501e0000000049",
   "type": "join",
   "x": 1050,
   "y": 1220,
@@ -1100,13 +1185,13 @@
   "reduceFixup": "",
   "wires": [
    [
-    "c0501e0000000041"
+    "c0501e000000004a"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000041",
+  "id": "c0501e000000004a",
   "type": "function",
   "x": 1200,
   "y": 1220,
@@ -1126,7 +1211,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000048",
+  "id": "c0501e0000000051",
   "type": "function",
   "x": 1050,
   "y": 1360,
@@ -1146,7 +1231,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e0000000049",
+  "id": "c0501e0000000052",
   "type": "mongodb4",
   "x": 860,
   "y": 1360,
@@ -1160,13 +1245,13 @@
   "name": "find partidas del jugador",
   "wires": [
    [
-    "c0501e0000000048"
+    "c0501e0000000051"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000004a",
+  "id": "c0501e0000000053",
   "type": "function",
   "x": 620,
   "y": 1360,
@@ -1180,13 +1265,13 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000049"
+    "c0501e0000000052"
    ]
   ],
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000004b",
+  "id": "c0501e0000000054",
   "type": "function",
   "x": 400,
   "y": 1290,
@@ -1200,10 +1285,10 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000047"
+    "c0501e0000000050"
    ],
    [
-    "c0501e000000004a"
+    "c0501e0000000053"
    ]
   ],
   "z": "c0501e0000000001"
@@ -1229,7 +1314,7 @@
   "y": 1290,
   "wires": [
    [
-    "c0501e000000004b"
+    "c0501e0000000054"
    ]
   ],
   "z": "c0501e0000000001"
@@ -1243,10 +1328,701 @@
   "y": 1180,
   "wires": [
    [
-    "c0501e0000000047"
+    "c0501e0000000050"
    ]
   ],
   "z": "c0501e0000000001"
+ },
+ {
+  "id": "c0501e000000005f",
+  "type": "comment",
+  "x": 330,
+  "y": 40,
+  "name": "⚙ Configuración de Telegram: canal y quién puede controlar la consola (editad esta función)",
+  "info": "Pon el token del bot en el nodo de configuración \"Bot de la consola\" (doble clic en \"Mensajes al bot\" -> lápiz).\nSolo una instancia de Node-RED con el token real a la vez: si no, el bot responde dos veces.",
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000005e",
+  "type": "function",
+  "x": 420,
+  "y": 80,
+  "name": "⚙ Configuración de Telegram",
+  "func": "// ====== EDITAD AQUÍ ======\n// Canal de difusión: '@nombre_del_canal' (público) o el id numérico -100XXXXXXXXXX (privado).\n// El bot tiene que ser ADMINISTRADOR del canal. '' = no publicar en el canal.\nflow.set('tg_canal', '');\n// chatId de quien puede CONTROLAR la consola (/partida, /iniciar, /parar, /vibrar, /led, /actualizar).\n// Cada uno escribe /id al bot para saber el suyo. Consultar (/estado, /ranking...) lo puede cualquiera.\nflow.set('tg_autorizados', []);\n// =========================\nnode.status({ fill: 'green', shape: 'dot', text: 'canal: ' + (flow.get('tg_canal') || 'ninguno') + ' · ' + flow.get('tg_autorizados').length + ' autorizado(s)' });\nreturn null;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000060",
+  "type": "inject",
+  "x": 150,
+  "y": 80,
+  "name": "al arrancar",
+  "props": [],
+  "repeat": "",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "0.5",
+  "topic": "",
+  "wires": [
+   [
+    "c0501e000000005e"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000061",
+  "type": "comment",
+  "x": 370,
+  "y": 160,
+  "name": "Bot: comandos (cualquier mensaje al bot entra por \"Mensajes al bot\" o por los inject de prueba)",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000062",
+  "type": "mongodb4",
+  "x": 720,
+  "y": 300,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "aggregate ranking",
+  "wires": [
+   [
+    "c0501e0000000057"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000063",
+  "type": "mongodb4",
+  "x": 720,
+  "y": 340,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "find últimas 5",
+  "wires": [
+   [
+    "c0501e0000000058"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000056",
+  "type": "function",
+  "x": 450,
+  "y": 260,
+  "name": "Comandos del bot",
+  "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)'));\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
+  "outputs": 6,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ],
+   [
+    "c0501e0000000065"
+   ],
+   [
+    "c0501e0000000064"
+   ],
+   [
+    "c0501e0000000062"
+   ],
+   [
+    "c0501e0000000063"
+   ],
+   [
+    "c0501e0000000066"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000066",
+  "type": "delay",
+  "x": 700,
+  "y": 180,
+  "name": "0,5 s (después de la config)",
+  "pauseType": "delay",
+  "timeout": "500",
+  "timeoutUnits": "milliseconds",
+  "rate": "1",
+  "nbRateUnits": "1",
+  "rateUnits": "second",
+  "randomFirst": "1",
+  "randomLast": "5",
+  "randomUnits": "seconds",
+  "drop": false,
+  "allowrate": false,
+  "outputs": 1,
+  "wires": [
+   [
+    "c0501e0000000065"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000065",
+  "type": "link out",
+  "name": "orden a la consola",
+  "mode": "link",
+  "links": [
+   "c0501e0000000015"
+  ],
+  "x": 700,
+  "y": 220,
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000064",
+  "type": "link out",
+  "name": "config a la consola",
+  "mode": "link",
+  "links": [
+   "c0501e0000000014"
+  ],
+  "x": 700,
+  "y": 260,
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000057",
+  "type": "function",
+  "x": 940,
+  "y": 300,
+  "name": "texto del ranking",
+  "func": "// Ranking -> texto\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst filas = msg.payload || [];\nconst med = (i) => ['🥇', '🥈', '🥉'][i] || (i + 1) + '.';\nconst titulo = { general: '🏆 <b>Ranking general</b> (victorias)', cazador: '🎯 <b>Mejores cazadores</b>', pajaro: '🐦 <b>Mejores pájaros</b>' }[msg.papel];\nconst lineas = filas.map((f, i) => msg.papel === 'general'\n    ? med(i) + ' ' + esc(f._id) + ' — ' + f.victorias + '/' + f.partidas + ' victorias, ' + f.puntos + ' pts'\n    : med(i) + ' ' + esc(f._id) + ' — <b>' + f.mejor + '</b> pts (' + f.victorias + '/' + f.partidas + ' ganadas)');\nreturn { payload: { chatId: msg.chatId, type: 'message', options: { parse_mode: 'HTML' },\n    content: titulo + '\\n' + (lineas.length ? lineas.join('\\n') : 'Aún no hay partidas.') } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000058",
+  "type": "function",
+  "x": 940,
+  "y": 340,
+  "name": "texto de las partidas",
+  "func": "// Últimas partidas -> texto\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst f = (d) => new Date(d).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });\nconst lineas = (msg.payload || []).map(p => f(p.fecha) + ' · 🎯 ' + esc(p.cazador.nombre) + ' ' + p.cazador.puntos + ' – ' + p.pajaro.puntos + ' ' + esc(p.pajaro.nombre) + ' 🐦 ' +\n    (p.valida === false ? '(parada)' : p.ganador === 'cazador' ? '→ 🎯' : '→ 🐦'));\nreturn { payload: { chatId: msg.chatId, type: 'message', options: { parse_mode: 'HTML' },\n    content: '🕑 <b>Últimas partidas</b>\\n' + (lineas.length ? lineas.join('\\n') : 'Aún no hay partidas.') } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000067",
+  "type": "function",
+  "x": 450,
+  "y": 320,
+  "name": "no autorizado",
+  "func": "// El nodo de configuración del bot tiene una lista de usuarios/chats y este no está\nreturn { payload: { chatId: msg.originalMessage ? msg.originalMessage.chat.id : msg.payload.chatId, type: 'message',\n    content: 'Este bot es privado del grupo II16.' } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000068",
+  "type": "telegram receiver",
+  "x": 170,
+  "y": 260,
+  "name": "Mensajes al bot",
+  "bot": "c0501e0000000055",
+  "saveDataDir": "",
+  "filterCommands": false,
+  "wires": [
+   [
+    "c0501e0000000056"
+   ],
+   [
+    "c0501e0000000067"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000069",
+  "type": "comment",
+  "x": 340,
+  "y": 400,
+  "name": "Probar sin Telegram (sin token): pulsad un inject y mirad la pestaña de depuración",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006a",
+  "type": "inject",
+  "x": 170,
+  "y": 440,
+  "name": "/ayuda",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ayuda\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006b",
+  "type": "inject",
+  "x": 170,
+  "y": 480,
+  "name": "/estado",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/estado\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006c",
+  "type": "inject",
+  "x": 170,
+  "y": 520,
+  "name": "/partida",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/partida\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006d",
+  "type": "inject",
+  "x": 170,
+  "y": 560,
+  "name": "/ranking",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ranking\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006e",
+  "type": "inject",
+  "x": 170,
+  "y": 600,
+  "name": "/ranking cazador",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ranking cazador\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000006f",
+  "type": "inject",
+  "x": 170,
+  "y": 640,
+  "name": "/ultimas",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ultimas\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000070",
+  "type": "inject",
+  "x": 170,
+  "y": 680,
+  "name": "/vibrar cazador triple",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/vibrar cazador triple\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000071",
+  "type": "inject",
+  "x": 170,
+  "y": 720,
+  "name": "/partida Iván Miguel 30",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": "0.1",
+  "topic": "",
+  "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/partida Iván Miguel 30\"}",
+  "payloadType": "json",
+  "wires": [
+   [
+    "c0501e0000000056"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000005a",
+  "type": "function",
+  "x": 450,
+  "y": 800,
+  "name": "respuesta a la orden",
+  "func": "// La consola confirma cada orden con un evento \"orden\" (ok = llegó al mando / se pudo hacer)\nconst e = msg.payload || {};\nif (e.tipo !== 'orden' || e.origen !== 'telegram') return null;\nconst pend = flow.get('tg_pendientes') || {};\nconst p = pend[e.orden];\nif (!p || Date.now() - p.t > 10000) return null;\ndelete pend[e.orden];\nflow.set('tg_pendientes', pend);\nlet t;\nif (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha.' : '⚠️ La consola aún no tiene FOTA (etapa 9).';\nelse if (e.ok) t = e.orden === 'vibrar' ? '📳 Vibración «' + e.valor + '» enviada al ' + e.mando + '.' : '💡 LED del ' + e.mando + ' en «' + e.valor + '».';\nelse t = '❌ El mando ' + e.mando + ' no está conectado (o no respondió).';\nreturn { payload: { chatId: p.chatId, type: 'message', content: t } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000072",
+  "type": "comment",
+  "x": 330,
+  "y": 880,
+  "name": "Canal de difusión: resultados, récords, consola y mandos desconectados",
+  "info": "",
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000073",
+  "type": "function",
+  "x": 940,
+  "y": 920,
+  "name": "resultado al canal",
+  "func": "// Resultado (y récords) al canal\nconst canal = flow.get('tg_canal');\nif (!canal) return null;\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst p = msg.partida, r = (msg.payload && msg.payload[0]) || {};\nconst c = p.cazador, j = p.pajaro;\nlet t;\nif (p.valida === false) t = '⏹ Partida parada: 🎯 ' + esc(c.nombre) + ' ' + c.puntos + ' – ' + j.puntos + ' ' + esc(j.nombre) + ' 🐦 (no cuenta)';\nelse {\n    t = (p.ganador === 'cazador' ? '🎯 <b>¡' + esc(c.nombre) + ' caza al pájaro!</b>' : '🐦 <b>¡' + esc(j.nombre) + ' sobrevive!</b>') + '\\n' +\n        '🎯 ' + esc(c.nombre) + ': <b>' + c.puntos + '</b> pts (' + c.impactos + (c.disparos !== undefined ? '/' + c.disparos : '') + ' impactos)\\n' +\n        '🐦 ' + esc(j.nombre) + ': <b>' + j.puntos + '</b> pts (' + j.vidas_restantes + (j.vidas_restantes === 1 ? ' vida, ' : ' vidas, ') + Math.round(j.segundos_vivo) + ' s)';\n    if (r.caz === undefined || c.puntos > r.caz) t += '\\n🏆 <b>¡Nuevo récord de cazador!</b> ' + c.puntos + ' pts';\n    if (r.paj === undefined || j.puntos > r.paj) t += '\\n🏆 <b>¡Nuevo récord de pájaro!</b> ' + j.puntos + ' pts';\n}\nreturn { payload: { chatId: canal, type: 'message', content: t, options: { parse_mode: 'HTML', disable_notification: p.valida === false } } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000074",
+  "type": "mongodb4",
+  "x": 700,
+  "y": 920,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "name": "récords anteriores",
+  "wires": [
+   [
+    "c0501e0000000073"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000075",
+  "type": "function",
+  "x": 450,
+  "y": 920,
+  "name": "buscar récords",
+  "func": "// Partida nueva: buscar los récords anteriores (sin contar esta) para saber si ha batido alguno\nmsg.partida = msg.payload;\nmsg.payload = [[ { $match: { valida: { $ne: false }, partida_id: { $ne: msg.partida.partida_id } } },\n                 { $group: { _id: null, caz: { $max: '$cazador.puntos' }, paj: { $max: '$pajaro.puntos' } } } ]];\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e0000000074"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000011",
+  "type": "link in",
+  "name": "Telegram: partida nueva",
+  "links": [],
+  "x": 175,
+  "y": 920,
+  "wires": [
+   [
+    "c0501e0000000075"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000005c",
+  "type": "function",
+  "x": 450,
+  "y": 960,
+  "name": "consola al canal",
+  "func": "// Consola conectada / desconectada (solo cuando cambia)\nconst canal = flow.get('tg_canal');\nif (!canal) return null;\nconst c = msg.payload || {};\nreturn { payload: { chatId: canal, type: 'message', content: c.online ? '🟢 La consola ' + (c.consola || '') + ' está en línea (v' + (c.version || '?') + ').'\n                                                              : '🔴 La consola ' + (c.consola || '') + ' se ha desconectado.' } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000012",
+  "type": "link in",
+  "name": "Telegram: conexión",
+  "links": [],
+  "x": 175,
+  "y": 960,
+  "wires": [
+   [
+    "c0501e000000005c"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000005b",
+  "type": "function",
+  "x": 450,
+  "y": 1000,
+  "name": "mando desconectado al canal",
+  "func": "// Mando desconectado en mitad de una partida\nconst canal = flow.get('tg_canal');\nconst e = msg.payload || {};\nif (!canal || e.tipo !== 'mando_desconectado') return null;\nconst est = global.get('consola_estado');\nif (!est || (est.fase !== 'jugando' && est.fase !== 'cuenta_atras')) return null;\nreturn { payload: { chatId: canal, type: 'message', content: '⚠️ El mando del ' + (e.mando === 'pajaro' ? 'pájaro' : 'cazador') + ' se ha desconectado durante la partida.' } };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000013",
+  "type": "link in",
+  "name": "Telegram: eventos",
+  "links": [],
+  "x": 175,
+  "y": 800,
+  "wires": [
+   [
+    "c0501e000000005a",
+    "c0501e000000005b"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000076",
+  "type": "debug",
+  "x": 1420,
+  "y": 600,
+  "name": "Lo que se envía a Telegram",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "tostatus": false,
+  "complete": "payload",
+  "targetType": "msg",
+  "statusVal": "",
+  "statusType": "auto",
+  "wires": [],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e0000000077",
+  "type": "telegram sender",
+  "x": 1420,
+  "y": 560,
+  "name": "Enviar a Telegram",
+  "bot": "c0501e0000000055",
+  "haserroroutput": false,
+  "outputs": 1,
+  "wires": [
+   []
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
+  "id": "c0501e000000005d",
+  "type": "link in",
+  "name": "a Telegram",
+  "links": [],
+  "x": 1265,
+  "y": 580,
+  "wires": [
+   [
+    "c0501e0000000077",
+    "c0501e0000000076"
+   ]
+  ],
+  "z": "c0501e0000000010"
  },
  {
   "id": "c0501e0000000002",
@@ -1437,5 +2213,32 @@
   "visible": "true",
   "disabled": "false",
   "groupType": "default"
+ },
+ {
+  "id": "c0501e0000000055",
+  "type": "telegram bot",
+  "botname": "Bot de la consola II16",
+  "usernames": "",
+  "chatids": "",
+  "baseapiurl": "",
+  "testenvironment": false,
+  "updatemode": "polling",
+  "addressfamily": "",
+  "pollinterval": "300",
+  "usesocks": false,
+  "sockshost": "",
+  "socksprotocol": "socks5",
+  "socksport": "6667",
+  "socksusername": "anonymous",
+  "sockspassword": "",
+  "bothost": "",
+  "botpath": "",
+  "localbotport": "8443",
+  "publicbotport": "8443",
+  "privatekey": "",
+  "certificate": "",
+  "useselfsignedcertificate": false,
+  "sslterminated": false,
+  "verboselogging": false
  }
 ]

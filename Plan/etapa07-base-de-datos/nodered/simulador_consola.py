@@ -47,6 +47,7 @@ class ConsolaSimulada:
         self.parar_pedido = False
         self.foto = dict(restante_s=60, vidas=3, balas=5, puntos_cazador=0, puntos_pajaro=0)
         self.lock = threading.Lock()
+        self.t0 = time.monotonic()
         self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id + '-' + str(random.randint(0, 9999)))
         if a.usuario:
             self.cli.username_pw_set(a.usuario, a.clave)
@@ -83,14 +84,15 @@ class ConsolaSimulada:
             self.evento({'tipo': 'config', 'config': self.cfg})
             self.publicar_estado()
         elif suf == '/juego/orden':
-            orden = txt
+            d = {}
             if txt.startswith('{'):
                 try:
-                    orden = json.loads(txt).get('orden', '')
+                    d = json.loads(txt)
                 except ValueError:
                     pass
-            orden = orden.lower()
-            print('[MQTT] Orden:', orden)
+            orden = str(d.get('orden', txt)).lower()
+            print('[MQTT] Orden:', orden, d.get('mando', ''), d.get('patron', d.get('color', '')))
+            ok = True
             if orden in ('iniciar', 'start'):
                 self.iniciar()
             elif orden in ('parar', 'stop'):
@@ -98,7 +100,16 @@ class ConsolaSimulada:
             elif orden in ('reiniciar', 'reset') and self.fase == 'fin':
                 self.fase = 'esperando'
                 self.publicar_estado()
-            self.evento({'tipo': 'orden', 'orden': orden, 'origen': 'node-red'})
+            elif orden in ('vibrar', 'led'):
+                ok = d.get('mando') in ('cazador', 'pajaro')       # mandos virtuales: siempre "llegan"
+            elif orden == 'actualizar':
+                ok = False                                          # FOTA: etapa 9
+            ev = {'tipo': 'orden', 'orden': orden, 'origen': d.get('origen', 'node-red'), 'ok': ok}
+            if d.get('mando'):
+                ev['mando'] = d['mando']
+            if d.get('patron') or d.get('color'):
+                ev['valor'] = d.get('patron') or d.get('color')
+            self.evento(ev)
         elif suf == '/juego/ack':
             try:
                 pid = json.loads(txt).get('partida_id')
@@ -120,7 +131,7 @@ class ConsolaSimulada:
             'duracion_s': self.cfg['duracion_s'], **f,
             'mandos': {'cazador': {'conectado': True, 'virtual': True}, 'pajaro': {'conectado': True, 'virtual': True}},
             'navegadores': 0, 'ip': '127.0.0.1', 'url': '', 'rssi': 0, 'heap': 0,
-            'uptime_s': int(time.monotonic()), 'pendientes': len(self.pendientes)}, True)
+            'uptime_s': int(time.monotonic() - self.t0), 'pendientes': len(self.pendientes)}, True)
 
     # ---------------- Partida simulada ----------------
     def iniciar(self):

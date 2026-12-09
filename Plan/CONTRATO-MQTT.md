@@ -17,7 +17,7 @@ Todos empiezan por el grupo (`GRUPO` en `config.h` de la consola; `II16`).
 | Topic | Sentido | Retenido | Cuándo | Contenido |
 |---|---|---|---|---|
 | `II16/juego/config` | Node-RED → consola | **sí** | Al pulsar *Enviar a la consola* | Jugadores y opciones de juego (abajo) |
-| `II16/juego/orden` | Node-RED → consola | no | Botones del dashboard | `{"orden":"iniciar"}` · `parar` · `reiniciar` · `estado` · `reiniciar_consola` (también vale el texto solo) |
+| `II16/juego/orden` | Node-RED → consola | no | Botones del dashboard y bot de Telegram | `{"orden":"iniciar"}` · `parar` · `reiniciar` · `estado` · `reiniciar_consola` (también vale el texto solo) · `{"orden":"vibrar","mando":"cazador","patron":"triple"}` (`corta` · `doble` · `larga` · `triple` · `suave`) · `{"orden":"led","mando":"pajaro","color":"rojo"}` (`verde` · `rojo` · `azul` · `amarillo` · `blanco` · `apagado` · `auto`) · `actualizar` (FOTA, etapa 9). Campo opcional `origen` (`telegram`, `dashboard`) |
 | `II16/juego/ack` | Node-RED → consola | no | Partida ya guardada en MongoDB | `{"partida_id":"esp32c3-A1B2C3-0007","guardado":true}` |
 | `II16/juego/estado` | consola → Node-RED | **sí** | Cada 1 s jugando, cada 5 s en reposo y al cambiar de fase | Fase, tiempo, marcador, mandos (abajo) |
 | `II16/juego/evento` | consola → Node-RED | no | Cada cosa que pasa | Para el log (abajo) |
@@ -69,7 +69,7 @@ El mismo JSON se puede leer por HTTP en `http://<ip>/api/estado` (y la config en
 | `impacto` | `puntos`, `vidas` |
 | `fin` | `motivo` (`muerte` · `tiempo` · `parada`), `ganador` (`cazador` · `pajaro` · `ninguno`) |
 | `mando_conectado`, `mando_desconectado` | `mando`, `virtual` |
-| `orden` | `orden`, `origen` (`node-red` · `boton`) |
+| `orden` | `orden`, `origen` (`node-red` · `boton` · `telegram`), `ok` (si se pudo hacer: p. ej. `false` si el mando no está conectado), `mando` y `valor` en vibrar/led |
 | `config` | `config` |
 
 Node-RED añade al log sus propios eventos: `fase`, `consola_conectada`/`consola_desconectada`, `config_enviada`, `partida_guardada`.

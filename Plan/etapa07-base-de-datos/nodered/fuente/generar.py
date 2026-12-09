@@ -14,6 +14,7 @@ TAB = nid(); BRK = nid(); CLI = nid(); BASE = nid(); THEME = nid()
 PG_PARTIDA = nid(); PG_RANK = nid(); GR_PARTIDA = nid(); GR_RANK = nid()
 TPL_PARTIDA = nid(); TPL_RANK = nid()
 LI_RANK = nid(); LI_LOG = nid(); LI_JUG = nid(); LI_TODO = nid()
+TAB_TG = nid(); LI_TG_PARTIDA = nid(); LI_TG_CONEX = nid(); LI_TG_EV = nid(); LI_CFG_TG = nid(); LI_ORD_TG = nid()
 
 def add(n):
     n.setdefault('z', TAB)
@@ -90,7 +91,8 @@ return [
     { payload: { tipo: 'partida_guardada', origen: 'node-red', partida_id: p.partida_id,
                  datos: { cazador: p.cazador.nombre, pajaro: p.pajaro.nombre, ganador: p.ganador,
                           puntos_cazador: p.cazador.puntos, puntos_pajaro: p.pajaro.puntos, repetida: !nueva } } },
-    { topic: 'actualizar' }
+    { topic: 'actualizar' },
+    nueva ? { payload: p } : null        // solo las nuevas van al canal de Telegram
 ];'''
 
 FN_TRAS = nid()
@@ -98,12 +100,13 @@ MDB_PART = mongo('updateOne partidas (upsert)', 'partidas', 'updateOne', 700, 10
 FN_VAL = funcion('Validar y fechar partida', VALIDAR, 440, 100, [[MDB_PART]])
 mqtt_in(f'{P}/juego/resultado', 180, 100, [[FN_VAL]])
 OUT_ACK = mqtt_out(f'{P}/juego/ack', 1220, 60)
-LO = [nid() for _ in range(4)]
-funcion('ack + avisos', TRAS_GUARDAR, 960, 100, [[OUT_ACK], [LO[0]], [LO[1]], [LO[2]], [LO[3]]], id=FN_TRAS)
+LO = [nid() for _ in range(5)]
+funcion('ack + avisos', TRAS_GUARDAR, 960, 100, [[OUT_ACK], [LO[0]], [LO[1]], [LO[2]], [LO[3]], [LO[4]]], id=FN_TRAS)
 link_out('al dashboard Partida', 1185, 100, LI_TODO, id=LO[0])
 link_out('alta de jugadores', 1185, 140, LI_JUG, id=LO[1])
 link_out('al log', 1185, 180, LI_LOG, id=LO[2])
 link_out('refrescar ranking', 1185, 220, LI_RANK, id=LO[3])
+link_out('Telegram: partida nueva', 1185, 260, LI_TG_PARTIDA, id=LO[4])
 DBG_ERR = nodo('debug', 560, 170, [], name='Error de MongoDB (sin ack: la consola reintentará)', active=True, tosidebar=True,
                console=False, tostatus=False, complete='true', targetType='full', statusVal='', statusType='auto')
 nodo('catch', 180, 170, [[DBG_ERR]], name='Errores al guardar', scope=[MDB_PART], uncaught=False)
@@ -125,7 +128,9 @@ msg.payload = { fecha: new Date(), tipo: e.tipo || 'desconocido', origen: e.orig
 return msg;'''
 MDB_LOG = mongo('insertOne log_eventos', 'log_eventos', 'insertOne', 700, 320, [[]])
 FN_EV = funcion('Evento al log', EVENTO, 440, 320, [[MDB_LOG]])
-mqtt_in(f'{P}/juego/evento', 180, 320, [[FN_EV]])
+LO_TGEV = nid()
+mqtt_in(f'{P}/juego/evento', 180, 320, [[FN_EV, LO_TGEV]])
+link_out('Telegram: eventos', 445, 280, LI_TG_EV, id=LO_TGEV)
 FN_LOGDOC = funcion('Formato del log', LOG_DOC, 440, 360, [[MDB_LOG]])
 link_in(LI_LOG, 'log', 235, 360, [[FN_LOGDOC]])
 
@@ -139,6 +144,8 @@ if (!e || typeof e !== 'object') return null;
 const antes = flow.get('estado');
 flow.set('estado', e);
 flow.set('conexion', { online: true, consola: e.consola, ip: e.ip });
+global.set('consola_estado', e);              // para la pestaña de Telegram
+global.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });
 let log = null;
 if (!antes || antes.fase !== e.fase)
     log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };
@@ -146,14 +153,18 @@ node.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text:
 return [{ topic: 'estado', payload: e }, log];'''
 CONEXION = r'''// Consola en línea / fuera de línea (LWT del broker)
 const c = msg.payload || {};
+const antes = global.get('consola_conexion');
 flow.set('conexion', c);
+global.set('consola_conexion', c);
 node.status({ fill: c.online ? 'green' : 'red', shape: 'dot', text: c.online ? 'en línea ' + (c.ip || '') : 'sin conexión' });
 return [{ topic: 'conexion', payload: c },
-        { payload: { tipo: c.online ? 'consola_conectada' : 'consola_desconectada', origen: c.consola || 'consola', datos: c } }];'''
-LO_EST, LO_L2, LO_L3 = nid(), nid(), nid()
+        { payload: { tipo: c.online ? 'consola_conectada' : 'consola_desconectada', origen: c.consola || 'consola', datos: c } },
+        (!antes || !!antes.online !== !!c.online) ? { payload: c } : null];   // al canal solo si cambia'''
+LO_EST, LO_L2, LO_L3, LO_TGC = nid(), nid(), nid(), nid()
 FN_EST = funcion('Estado', ESTADO, 440, 460, [[LO_EST], [LO_L2]])
 mqtt_in(f'{P}/juego/estado', 180, 460, [[FN_EST]])
-FN_CON = funcion('Conexión', CONEXION, 440, 510, [[LO_EST], [LO_L3]])
+FN_CON = funcion('Conexión', CONEXION, 440, 510, [[LO_EST], [LO_L3], [LO_TGC]])
+link_out('Telegram: conexión', 645, 570, LI_TG_CONEX, id=LO_TGC)
 mqtt_in(f'{P}/juego/conexion', 180, 510, [[FN_CON]])
 link_out('al dashboard Partida', 645, 460, LI_TODO, id=LO_EST)
 link_out('al log', 645, 490, LI_LOG, id=LO_L2)
@@ -176,11 +187,13 @@ return null;'''
 CONFIG = r'''// Config elegida en el dashboard: se guarda (flow + MongoDB) y va a la consola (retenida)
 const c = msg.payload;
 flow.set('config', c);
+global.set('consola_config', c);
 return [
     { payload: c },
     { payload: [ { _id: 'actual' }, { $set: { ...c, actualizada: new Date() } }, { upsert: true } ] },
     { payload: [c.cazador, c.pajaro] },
-    { payload: { tipo: 'config_enviada', origen: 'dashboard', datos: c } }
+    { payload: { tipo: 'config_enviada', origen: msg.origen || 'dashboard', datos: c } },
+    { topic: 'config', payload: c }      // todos los dashboards abiertos ven la config nueva
 ];'''
 CARGAR = r'''// Al abrir la página: pedir los jugadores a MongoDB
 msg.payload = [ {}, { sort: { nombre: 1 }, projection: { _id: 0, nombre: 1 } } ];
@@ -204,7 +217,9 @@ OUT_CFG = mqtt_out(f'{P}/juego/config', 1080, 640, retener=True, nombre=f'{P}/ju
 OUT_ORD = mqtt_out(f'{P}/juego/orden', 1080, 690)
 MDB_CFG = mongo('guardar config actual', 'configuracion', 'updateOne', 1080, 730, [[]])
 FN_ALTA, FN_CARGAR, MDB_JUGF, FN_TODO, LO_L4, MDB_ALTA, FN_RECARGA, TRIG = (nid() for _ in range(8))
-FN_CFG = funcion('Guardar y enviar config', CONFIG, 820, 680, [[OUT_CFG], [MDB_CFG], [FN_ALTA], [LO_L4]])
+FN_CFG = funcion('Guardar y enviar config', CONFIG, 820, 680, [[OUT_CFG], [MDB_CFG], [FN_ALTA], [LO_L4], [TPL_PARTIDA]])
+link_in(LI_CFG_TG, 'config desde Telegram', 645, 640, [[FN_CFG]])
+link_in(LI_ORD_TG, 'orden desde Telegram', 925, 730, [[OUT_ORD]])
 link_out('al log', 1015, 770, LI_LOG, id=LO_L4)
 FN_RUTA = funcion('Según lo que pida', RUTA, 600, 680, [[FN_CFG], [OUT_ORD], [FN_ALTA], [FN_CARGAR]])
 add({'id': TPL_PARTIDA, 'type': 'ui-template', 'group': GR_PARTIDA, 'page': '', 'ui': '', 'name': 'Configurar y controlar la partida',
@@ -225,7 +240,7 @@ funcion('Todo para la página', TODO, 800, 880, [[TPL_PARTIDA]], id=FN_TODO)
 comentario('Al arrancar Node-RED: recupera de MongoDB la última config y la última partida', 340, 950)
 INI_CFG = r'''msg.payload = [ { _id: 'actual' }, { projection: { _id: 0, actualizada: 0 } } ];
 return msg;'''
-SET_CFG = r'''if (msg.payload && msg.payload[0]) flow.set('config', msg.payload[0]);
+SET_CFG = r'''if (msg.payload && msg.payload[0]) { flow.set('config', msg.payload[0]); global.set('consola_config', msg.payload[0]); }
 return null;'''
 INI_ULT = r'''msg.payload = [ {}, { sort: { fecha: -1 }, limit: 1, projection: { _id: 0 } } ];
 return msg;'''
@@ -303,6 +318,8 @@ add({'id': TPL_RANK, 'type': 'ui-template', 'group': GR_RANK, 'page': '', 'ui': 
      'passthru': False, 'resendOnRefresh': True, 'templateScope': 'local', 'className': '', 'x': 1240, 'y': 1290, 'wires': [[FN_RUTAR]]})
 link_in(LI_RANK, 'refrescar ranking', 435, 1180, [[FN_CONS]])
 
+exec(open(os.path.join(AQUI, 'telegram.py'), encoding='utf-8').read())
+
 # ---------------- Nodos de configuración ----------------
 BP = [{'name': 'Default', 'px': '0', 'cols': '3'}, {'name': 'Tablet', 'px': '576', 'cols': '6'},
       {'name': 'Small Desktop', 'px': '768', 'cols': '9'}, {'name': 'Desktop', 'px': '1024', 'cols': '12'}]
@@ -336,7 +353,7 @@ tab = {'id': TAB, 'type': 'tab', 'label': 'Consola II16 - BD y dashboards', 'dis
        'info': 'Node-RED de la consola "Cazador vs. Pájaro" (Plan/etapa07-base-de-datos/GUIA.md).\n'
                'La ESP32 consola tiene el juego; aquí solo se configura (dashboard Partida), se guarda en MongoDB '
                'y se consulta (dashboard Ranking).\nContrato MQTT: Plan/CONTRATO-MQTT.md', 'env': []}
-flujo = [tab] + nodes + configs
+flujo = [tab, tab_tg] + nodes + configs + configs_tg
 with open(SALIDA, 'w', encoding='utf-8') as f:
     json.dump(flujo, f, ensure_ascii=False, indent=1)
 print('nodos:', len(flujo), '->', SALIDA)

@@ -125,8 +125,11 @@ Un único firmware; el rol (BASE / CAZADOR / PÁJARO) se decide por configuraci�
 
 ## Etapa 8 — Telegram 🟢 🔀
 📁 Carpeta y guía: [etapa08-telegram/GUIA.md](etapa08-telegram/GUIA.md)
-- ⬜ Bot: `/estado`, `/partida`, `/ranking`, `/actualizar`, control de LED/vibración
-- ⬜ Canal: resultados de partidas, récords, desconexiones, actualizaciones
+- ✅ Bot: `/estado`, `/partida`, `/ranking`, `/ultimas`, `/iniciar`, `/parar`, `/vibrar`, `/led`, `/actualizar` (este responde que falta la etapa 9)
+- ✅ Canal: resultados de partidas, récords, consola conectada/desconectada, mando desconectado en partida
+- ⬜ Crear el bot y el canal de verdad (token) y probarlo con la consola real
+
+**Se prueba con** la consola simulada y los inject de la pestaña de Telegram, sin token ni placas.
 
 ## Etapa 9 — FOTA completo 🟢
 📁 Carpeta y guía: [etapa09-fota/GUIA.md](etapa09-fota/GUIA.md)

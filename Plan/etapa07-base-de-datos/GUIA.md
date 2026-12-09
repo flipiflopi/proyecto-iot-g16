@@ -68,7 +68,7 @@ Las claves se quedan en el `flows_cred.json` de cada uno: **no se suben al repos
 - [x] Colecciones de prueba propias (`II16_pruebas`) para no mezclar datos
 - [ ] Probar con la consola real (etapa 6)
 - [ ] Cambiar a `iot.ac.uma.es` (broker y MongoDB del grupo)
-- [ ] Telegram `/ranking` (etapa 8): reutilizar las consultas de "5 consultas"
+- [x] Telegram (etapa 8): pestaña «Consola II16 - Telegram» del mismo flujo, ver [../etapa08-telegram/GUIA.md](../etapa08-telegram/GUIA.md)
 
 ## Terminada cuando
 Cada evento y cada partida de la consola real quedan guardados con fecha y se ven en el ranking.
