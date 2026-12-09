@@ -22,7 +22,7 @@ Todos empiezan por el grupo (`GRUPO` en `config.h` de la consola; `II16`).
 | `II16/juego/estado` | consola → Node-RED | **sí** | Cada 1 s jugando, cada 5 s en reposo y al cambiar de fase | Fase, tiempo, marcador, mandos (abajo) |
 | `II16/juego/evento` | consola → Node-RED | no | Cada cosa que pasa | Para el log (abajo) |
 | `II16/juego/resultado` | consola → Node-RED | no | Al terminar cada partida; **se reenvía cada 5 s hasta recibir el ack** | Registro completo de la partida (abajo) |
-| `II16/juego/conexion` | consola → Node-RED | **sí** (+ LWT) | Al conectar; el broker publica `online:false` si la consola cae | `{"online":true,"consola":"esp32c3-A1B2C3","ip":"192.168.1.40","version":"1.0.0","grupo":"II16"}` |
+| `II16/juego/conexion` | consola → Node-RED | **sí** | Al conectar. Si la consola cae, Node-RED lo pone a `online:false` al ver el LWT de `II16/<CHIPID>/conexion` (abajo) | `{"online":true,"consola":"esp32c3-A1B2C3","ip":"192.168.1.40","version":"1.0.0","grupo":"II16"}` |
 
 ### `config` (Node-RED → consola)
 Todos los campos son opcionales: lo que no venga se queda como estaba. La consola corrige lo que esté fuera de rango
@@ -100,12 +100,29 @@ Node-RED añade al log sus propios eventos: `fase`, `consola_conectada`/`consola
 3. La consola lo borra de la flash al recibir el ack. Si no llega, **lo reenvía cada 5 s** (también tras reiniciarse).
 4. Si llega repetido (ack perdido), Node-RED no lo duplica ni lo modifica, pero vuelve a mandar el ack.
 
+## Topics obligatorios de cada placa (`II16/<CHIPID>/...`) ([nodos.cpp](etapa06-juego-web/Consola/nodos.cpp))
+Los del enunciado, como en la prueba 03, para **las 3 placas**. `<CHIPID>` = `esp32c3-XXXXXX` (últimos 3 bytes de la MAC).
+Los mandos no tienen MQTT (solo ESP-NOW), así que **la consola publica en su nombre** (`"via"` = la consola).
+
+| Topic | Sentido | Retenido | Contenido |
+|---|---|---|---|
+| `II16/<CHIPID>/conexion` | placa → | **sí** | `{"CHIPID","online":true,"tipo":"consola","version":1,"IP":...}`. **Consola:** LWT del broker `{"CHIPID","online":false,"tipo":"consola"}`. **Mandos:** `{"CHIPID","online","tipo":"cazador"/"pajaro","via"}`; `online:false` si dejan de enviar 3 s (`NODO_PERDIDO_MS`; el latido es la orientación a 50 Hz) y `true` cuando vuelven |
+| `II16/<CHIPID>/datos` | placa → | no | Cada `envia` s (300 por defecto, `DATOS_PERIODO_S`) y al conectar. Consola: `CHIPID`, `Uptime`, `Wifi{SSId,IP,RSSI}`, `version`, `fase`, `heap`, `envia`. Mando: `CHIPID`, `via`, `online`, `version`, `RSSI` (ESP-NOW), `visto_hace_ms`, `paquetes`, `perdidos`, `yaw/pitch/roll`, `envia` |
+| `II16/<CHIPID>/config` | → placa | | `{"envia":N}` (1..3600 s); `null` o ausente = no cambia. Se guarda en la flash de la consola |
+| `II16/<CHIPID>/orden` | → mando | | `{"orden":"vibrar","patron":"triple"}` · `{"orden":"led","color":"rojo"}` |
+| `II16/all/config` · `II16/all/orden` | → todas | | Lo mismo para las 3 placas a la vez (órdenes de grupo) |
+
+Cada `config`/`orden` de placa deja un evento en `II16/juego/evento` (`config_nodo`, `orden` con `origen` `nodo`/`all`).
+Si la consola se cae, Node-RED pone también a `online:false` (retenido) `II16/juego/conexion` y los mandos que publicaba ella.
+En Telegram, `/placas` muestra las 3 placas (CHIPID, conexión, versión, señal, paquetes perdidos).
+
 ## ESP-NOW consola ↔ mandos ([protocolo.h](etapa06-juego-web/Consola/protocolo.h))
 | Tipo | Sentido | Contenido |
 |---|---|---|
 | `BUSCAR_BASE` (1) / `SOY_BASE` (2) | emparejamiento | El mando busca canal por canal; la consola responde con su canal (prueba 02) |
 | `ORIENTACION` (10) | mando → consola, 50 Hz | `id` (1 cazador, 2 pájaro), yaw/pitch/roll recentrados, gatillo |
-| `ORDEN_MANDO` (20) | consola → mando, unicast con ACK | `canal` = acción (`1` vibrar, `2` LED), `dato` = patrón (`1` corta, `2` doble, `3` larga, `4` triple, `5` suave) o color |
+| `ORDEN_MANDO` (20) | consola → mando, unicast con ACK | `canal` = acción (`1` vibrar, `2` LED, `3` FOTA), `dato` = patrón (`1` corta, `2` doble, `3` larga, `4` triple, `5` suave), color o versión del servidor |
+| `VERSION_MANDO` (11) | mando → consola, cada 5 s | `canal` = id, `dato` = versión del firmware, `seq` = resultado de la última FOTA |
 
 ## Para usarlo en otro equipo
 - **Otro grupo o broker:** `GRUPO` en `config.h` + `secrets.h` en la consola; en Node-RED, buscar y reemplazar `II16/` en los nodos MQTT

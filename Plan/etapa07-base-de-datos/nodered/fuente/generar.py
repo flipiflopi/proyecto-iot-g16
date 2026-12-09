@@ -166,6 +166,40 @@ mqtt_in(f'{P}/juego/estado', 180, 460, [[FN_EST]])
 FN_CON = funcion('Conexión', CONEXION, 440, 510, [[LO_EST], [LO_L3], [LO_TGC]])
 link_out('Telegram: conexión', 645, 570, LI_TG_CONEX, id=LO_TGC)
 mqtt_in(f'{P}/juego/conexion', 180, 510, [[FN_CON]])
+
+# ---------------- Topics obligatorios de cada placa: II16/<CHIPID>/conexion y /datos ----------------
+comentario('Placas (topics obligatorios II16/<CHIPID>/...): la consola publica también en nombre de los mandos', 380, 1020)
+PLACAS_CON = r'''// II16/<CHIPID>/conexion de cada placa (consola: LWT del broker; mandos: los publica la consola)
+const c = msg.payload || {};
+const chip = msg.topic.split('/')[1];
+if (chip === 'juego' || chip === 'all' || typeof c !== 'object') return null;
+const placas = global.get('placas') || {};
+placas[chip] = Object.assign(placas[chip] || {}, { CHIPID: chip, tipo: c.tipo, online: !!c.online, via: c.via, version: c.version, t_conexion: Date.now() });
+global.set('placas', placas);
+node.status({ fill: c.online ? 'green' : 'red', shape: 'dot', text: chip + ' ' + (c.tipo || '') + (c.online ? ' online' : ' OFFLINE') });
+if (c.tipo !== 'consola' || c.online) return null;
+// La consola se ha caído (LWT): II16/juego/conexion también a false, y sus mandos (que publicaba ella) a false
+const out = [{ topic: 'II16/juego/conexion', payload: { online: false, consola: chip } }];
+for (const id in placas)
+    if (placas[id].via === chip && placas[id].online) {
+        placas[id].online = false;
+        out.push({ topic: 'II16/' + id + '/conexion', payload: { CHIPID: id, online: false, tipo: placas[id].tipo, via: chip } });
+    }
+return [out];'''
+PLACAS_DAT = r'''// II16/<CHIPID>/datos de cada placa: se guardan para Telegram (/placas)
+const d = msg.payload || {};
+const chip = msg.topic.split('/')[1];
+if (chip === 'juego' || chip === 'all' || typeof d !== 'object') return null;
+const placas = global.get('placas') || {};
+placas[chip] = Object.assign(placas[chip] || {}, { CHIPID: chip, tipo: d.tipo || (placas[chip] || {}).tipo, datos: d, t_datos: Date.now() });
+global.set('placas', placas);
+node.status({ fill: 'blue', shape: 'ring', text: chip + ' datos' });
+return null;'''
+OUT_PLACAS = mqtt_out('', 700, 1060, retener=True, nombre='conexion (retenido)')
+FN_PCON = funcion('Conexión de las placas', PLACAS_CON, 440, 1060, [[OUT_PLACAS]])
+FN_PDAT = funcion('Datos de las placas', PLACAS_DAT, 440, 1100, [[]])
+mqtt_in(f'{P}/+/conexion', 180, 1060, [[FN_PCON]])
+mqtt_in(f'{P}/+/datos', 180, 1100, [[FN_PDAT]])
 link_out('al dashboard Partida', 645, 460, LI_TODO, id=LO_EST)
 link_out('al log', 645, 490, LI_LOG, id=LO_L2)
 link_out('al log', 645, 530, LI_LOG, id=LO_L3)

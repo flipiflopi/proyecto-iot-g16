@@ -24,19 +24,25 @@ namespace {
     if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
     if (tIntento && millis() - tIntento < 5000) return;      // reintento cada 5 s sin bloquear
     tIntento = millis();
-    String will = String("{\"online\":false,\"consola\":\"") + id + "\"}";
+    // LWT en el topic obligatorio de la placa: si la consola se cae, el broker publica esto (retenido)
+    String tConexion = String(GRUPO) + "/" + id + "/conexion";
+    String will = String("{\"CHIPID\":\"") + id + "\",\"online\":false,\"tipo\":\"consola\"}";
     Serial.printf("[MQTT] Conectando a %s como %s... ", MQTT_SERVER, id);
-    if (!mqtt.connect(id, MQTT_USER, MQTT_PASS, topic(SUF_CONEXION).c_str(), 1, true, will.c_str())) {
+    if (!mqtt.connect(id, MQTT_USER, MQTT_PASS, tConexion.c_str(), 1, true, will.c_str())) {
       Serial.printf("FALLO (estado %d)\n", mqtt.state());
       return;
     }
     Serial.println("OK");
-    mqtt.subscribe(topic(SUF_CONFIG).c_str(), 1);
-    mqtt.subscribe(topic(SUF_ORDEN).c_str(), 1);
+    // GRUPO/+/config y GRUPO/+/orden: los del juego (GRUPO/juego/...), los de cada placa y los de grupo (GRUPO/all/...)
+    mqtt.subscribe((String(GRUPO) + "/+/config").c_str(), 1);
+    mqtt.subscribe((String(GRUPO) + "/+/orden").c_str(), 1);
     mqtt.subscribe(topic(SUF_ACK).c_str(), 1);
     String hola = String("{\"online\":true,\"consola\":\"") + id + "\",\"ip\":\"" + WiFi.localIP().toString() +
                   "\",\"version\":\"" VERSION_CONSOLA "\",\"grupo\":\"" GRUPO "\"}";
     mqtt.publish(topic(SUF_CONEXION).c_str(), hola.c_str(), true);
+    String holaPlaca = String("{\"CHIPID\":\"") + id + "\",\"online\":true,\"tipo\":\"consola\",\"version\":" + FW_CONSOLA +
+                       ",\"IP\":\"" + WiFi.localIP().toString() + "\"}";
+    mqtt.publish(tConexion.c_str(), holaPlaca.c_str(), true);
     if (cbConectar) cbConectar();
   }
 }

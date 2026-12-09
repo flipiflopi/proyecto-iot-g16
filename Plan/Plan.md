@@ -94,11 +94,12 @@ Un único firmware; el rol (BASE / CAZADOR / PÁJARO) se decide por configuraci�
 
 ## Etapa 5 — Base / pasarela (y servidor del juego) 🟢 🔀
 📁 Carpeta y guía: [etapa05-base-pasarela/GUIA.md](etapa05-base-pasarela/GUIA.md)
-- ⬜ ESP-NOW ↔ MQTT: publica en nombre de los mandos con los **topics obligatorios** (`II16/esp32c3-XXXX/...`)
-- ⬜ Latido de los mandos → `conexion` `online:false` si dejan de responder (equivalente a LWT)
+- ✅ ESP-NOW ↔ MQTT: publica en nombre de los mandos con los **topics obligatorios** (`II16/esp32c3-XXXX/conexion`, `datos`, `config`, `orden`) — `Consola/nodos.cpp`
+- ✅ Latido de los mandos → `conexion` `online:false` si dejan de responder (equivalente a LWT); la consola tiene LWT de verdad
 - ⬜ ~~Reenvío en tiempo real al PC por USB serie~~ → **servidor web + WebSocket 50 Hz** en la propia base (ver [ARQUITECTURA.md](ARQUITECTURA.md))
-- ⬜ LED RGB de la base con el estado de la partida (esperando, jugando, fin)
-- ⬜ Órdenes individuales y **de grupo** (topic `II16/all/...`)
+- ✅ LED RGB de la base con el estado de la partida (esperando, jugando, fin) — `ledFase()` en `Consola.ino`
+- ✅ Órdenes individuales (`II16/<CHIPID>/orden`, `config`) y **de grupo** (`II16/all/...`)
+- ⬜ Probarlo en las placas (con el simulador ya está probado: `--envia 5 --corte-pajaro 8`)
 
 **Se prueba con** 3 placas del laboratorio: base + 2 mandos simulados.
 

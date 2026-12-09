@@ -60,10 +60,28 @@ case '/ayuda':
 case '/help':
     return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\n\n' +
         '<b>Consultar</b>\n/estado – cómo está la consola y la partida\n/partida – configuración actual\n' +
-        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\n/ultimas – últimas 5 partidas\n/id – tu chatId\n\n' +
+        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\n/ultimas – últimas 5 partidas\n/placas – las 3 placas (CHIPID, conexión, versión, señal)\n/id – tu chatId\n\n' +
         '<b>Controlar</b> (solo autorizados)\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\n' +
         '/iniciar · /parar\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\n' +
         '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\n/actualizar – actualizar el firmware (FOTA)'));
+case '/placas': {
+    const placas = global.get('placas') || {};
+    const orden = { consola: 0, cazador: 1, pajaro: 2 };
+    const icono = { consola: '🕹', cazador: '🎯', pajaro: '🐦' };
+    const lista = Object.values(placas).sort((a, b) => (orden[a.tipo] ?? 9) - (orden[b.tipo] ?? 9));
+    if (!lista.length) return S(resp('Aún no ha publicado ninguna placa (topics <code>II16/&lt;CHIPID&gt;/...</code>).'));
+    const lineas = lista.map(p => {
+        const d = p.datos || {};
+        const rssi = d.RSSI ?? (d.Wifi && d.Wifi.RSSI);
+        const hace = p.t_datos ? Math.round((Date.now() - p.t_datos) / 60000) : null;
+        return (icono[p.tipo] || '•') + ' <b>' + esc(p.tipo || '?') + '</b> <code>' + esc(p.CHIPID) + '</code> ' + (p.online ? '🟢' : '🔴') +
+            (p.version || d.version ? ' · v' + esc(p.version || d.version) : '') +
+            (rssi !== undefined ? ' · ' + rssi + ' dBm' : '') +
+            (d.perdidos !== undefined ? ' · ' + d.perdidos + '/' + d.paquetes + ' perdidos' : '') +
+            (hace !== null ? ' · datos hace ' + hace + ' min' : '');
+    });
+    return S(resp('<b>Placas</b>\n' + lineas.join('\n')));
+}
 case '/id':
     return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));
 case '/estado': {
@@ -189,7 +207,7 @@ nodo('telegram receiver', 170, 260, [[FN_CMD], [FN_NOAUT]], name='Mensajes al bo
 
 # Pruebas sin Telegram: simulan un mensaje del chat 1 (añadidlo a tg_autorizados para probar el control)
 comentario('Probar sin Telegram (sin token): pulsad un inject y mirad la pestaña de depuración', 340, 400)
-for i, c in enumerate(['/ayuda', '/estado', '/partida', '/ranking', '/ranking cazador', '/ultimas', '/vibrar cazador triple', '/partida Iván Miguel 30']):
+for i, c in enumerate(['/ayuda', '/estado', '/partida', '/ranking', '/ranking cazador', '/ultimas', '/vibrar cazador triple', '/partida Iván Miguel 30', '/placas', '/actualizar']):
     nodo('inject', 170, 440 + i * 40, [[FN_CMD]], name=c, props=[{'p': 'payload'}], repeat='', crontab='', once=False, onceDelay='0.1',
          topic='', payload=json.dumps({'chatId': 1, 'type': 'message', 'content': c}, ensure_ascii=False), payloadType='json')
 

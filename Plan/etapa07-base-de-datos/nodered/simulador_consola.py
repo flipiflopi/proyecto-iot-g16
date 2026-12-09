@@ -51,10 +51,16 @@ class ConsolaSimulada:
         self.versiones = {'consola': 1, 'cazador': 1, 'pajaro': 1}   # firmware de cada equipo (FOTA)
         self.fota = 'inactiva'
         self.reiniciando = False                                       # reinicio simulado tras la FOTA
+        # Topics obligatorios de cada placa (II16/<CHIPID>/...): la consola y dos mandos "reales" simulados
+        self.placas = {'consola': self.id, 'cazador': self.id + 'C', 'pajaro': self.id + 'P'}
+        self.envia = {k: a.envia for k in self.placas}
+        self.t_datos = {k: 0 for k in self.placas}
+        self.online = {'cazador': True, 'pajaro': True}
         self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id + '-' + str(random.randint(0, 9999)))
         if a.usuario:
             self.cli.username_pw_set(a.usuario, a.clave)
-        self.cli.will_set(self.t('/juego/conexion'), json.dumps({'online': False, 'consola': self.id}), qos=1, retain=True)
+        # LWT en el topic obligatorio de la consola (como red.cpp)
+        self.cli.will_set(self.t(f'/{self.id}/conexion'), json.dumps({'CHIPID': self.id, 'online': False, 'tipo': 'consola'}), qos=1, retain=True)
         self.cli.on_connect = self.al_conectar
         self.cli.on_message = self.al_mensaje
 
@@ -67,14 +73,18 @@ class ConsolaSimulada:
     # ---------------- MQTT ----------------
     def al_conectar(self, cli, ud, flags, rc, props=None):
         print(f'[MQTT] Conectado a {self.a.broker} (rc={rc})')
-        for s in ('/juego/config', '/juego/orden', '/juego/ack'):
+        for s in ('/+/config', '/+/orden', '/juego/ack'):
             cli.subscribe(self.t(s), qos=1)
+        self.publicar_conexion_placas()
         self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': str(self.versiones['consola']), 'grupo': self.g}, True)
         self.publicar_estado()
 
     def al_mensaje(self, cli, ud, m):
         txt = m.payload.decode('utf-8', 'replace').strip()
         suf = m.topic[len(self.g):]
+        if not suf.startswith('/juego/'):
+            self.mensaje_placa(suf.split('/')[1], suf.split('/')[-1], txt)
+            return
         if suf == '/juego/config':
             try:
                 c = json.loads(txt)
@@ -159,14 +169,80 @@ class ConsolaSimulada:
         time.sleep(1)
         print('[FOTA] Reinicio simulado de la consola')
         self.reiniciando = True
-        self.pub('/juego/conexion', {'online': False, 'consola': self.id}, True)
+        self.pub(f'/{self.id}/conexion', {'CHIPID': self.id, 'online': False, 'tipo': 'consola'}, True)   # como el LWT
         time.sleep(3)
         self.versiones['consola'] = nueva
         self.fota = 'inactiva'
         self.reiniciando = False
         self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': str(nueva), 'grupo': self.g}, True)
+        self.publicar_conexion_placas()
         f('actualizada', equipo='consola', version=v, nueva=nueva)
         self.publicar_estado()
+
+    # ---------------- Topics obligatorios de cada placa (como nodos.cpp) ----------------
+    def publicar_conexion_placas(self):
+        self.pub(f'/{self.id}/conexion', {'CHIPID': self.id, 'online': True, 'tipo': 'consola',
+                                          'version': self.versiones['consola'], 'IP': '127.0.0.1'}, True)
+        for m in ('cazador', 'pajaro'):
+            self.pub(f"/{self.placas[m]}/conexion", {'CHIPID': self.placas[m], 'online': self.online[m], 'tipo': m, 'via': self.id}, True)
+        for k in self.t_datos:
+            self.t_datos[k] = 0
+
+    def publicar_datos(self, k):
+        chip = self.placas[k]
+        if k == 'consola':
+            d = {'CHIPID': chip, 'tipo': k, 'Uptime': int((time.monotonic() - self.t0) * 1000),
+                 'Wifi': {'SSId': 'simulador', 'IP': '127.0.0.1', 'RSSI': -50}, 'version': self.versiones[k], 'fase': self.fase}
+        else:
+            d = {'CHIPID': chip, 'tipo': k, 'via': self.id, 'online': self.online[k], 'version': self.versiones[k],
+                 'RSSI': random.randint(-70, -40), 'visto_hace_ms': 20, 'paquetes': random.randint(1000, 9000), 'perdidos': random.randint(0, 20),
+                 'yaw': 0.0, 'pitch': 0.0, 'roll': 0.0}
+        d['envia'] = self.envia[k]
+        self.pub(f'/{chip}/datos', d)
+
+    def bucle_placas(self):
+        t_corte = time.time()
+        while True:
+            time.sleep(0.5)
+            if self.reiniciando:
+                continue
+            ahora = time.time()
+            if self.a.corte_pajaro and ahora - t_corte >= self.a.corte_pajaro:    # el pájaro "se apaga" o "vuelve"
+                t_corte = ahora
+                self.online['pajaro'] = not self.online['pajaro']
+                print('[NODOS] pájaro', 'online' if self.online['pajaro'] else 'OFFLINE')
+                self.pub(f"/{self.placas['pajaro']}/conexion", {'CHIPID': self.placas['pajaro'], 'online': self.online['pajaro'], 'tipo': 'pajaro', 'via': self.id}, True)
+                self.t_datos['pajaro'] = 0
+            for k in self.placas:
+                if k != 'consola' and not self.online[k]:
+                    continue
+                if ahora - self.t_datos[k] >= self.envia[k]:
+                    self.t_datos[k] = ahora
+                    self.publicar_datos(k)
+
+    def mensaje_placa(self, nodo, tipo, txt):
+        dest = [k for k, chip in self.placas.items() if nodo in ('all', chip)]
+        if not dest:
+            return
+        try:
+            d = json.loads(txt) if txt else {}
+        except ValueError:
+            print(f'[NODOS] {nodo}/{tipo}: JSON no válido')
+            return
+        if tipo == 'config' and isinstance(d.get('envia'), int):
+            if not 1 <= d['envia'] <= 3600:
+                print(f"[NODOS] envia={d['envia']} fuera de rango (1..3600)")
+                return
+            for k in dest:
+                self.envia[k] = d['envia']
+                self.t_datos[k] = 0
+                print(f"[NODOS] {self.placas[k]} ({k}): datos cada {d['envia']} s")
+            self.evento({'tipo': 'config_nodo', 'nodo': nodo, 'envia': d['envia']})
+        elif tipo == 'orden' and d.get('orden') in ('vibrar', 'led'):
+            for k in dest:
+                if k != 'consola':
+                    self.evento({'tipo': 'orden', 'orden': d['orden'], 'origen': 'all' if nodo == 'all' else 'nodo', 'ok': self.online[k],
+                                 'mando': k, 'valor': d.get('patron', 'corta') if d['orden'] == 'vibrar' else d.get('color', 'auto')})
 
     def evento(self, e):
         self.pub('/juego/evento', {'consola': self.id, **e})
@@ -311,6 +387,7 @@ class ConsolaSimulada:
         self.cli.connect(self.a.broker, self.a.puerto, keepalive=15)
         self.cli.loop_start()
         threading.Thread(target=self.bucle_reintentos, daemon=True).start()
+        threading.Thread(target=self.bucle_placas, daemon=True).start()
         try:
             if self.a.auto:
                 time.sleep(1)
@@ -335,6 +412,9 @@ class ConsolaSimulada:
             pass
         finally:
             self.pub('/juego/conexion', {'online': False, 'consola': self.id}, True)
+            self.pub(f'/{self.id}/conexion', {'CHIPID': self.id, 'online': False, 'tipo': 'consola'}, True)
+            for m in ('cazador', 'pajaro'):
+                self.pub(f"/{self.placas[m]}/conexion", {'CHIPID': self.placas[m], 'online': False, 'tipo': m, 'via': self.id}, True)
             time.sleep(0.3)
             self.cli.loop_stop()
             self.cli.disconnect()
@@ -351,4 +431,6 @@ if __name__ == '__main__':
     ap.add_argument('--auto', type=int, default=0, help='jugar N partidas solo y salir')
     ap.add_argument('--rapido', type=float, default=1.0, help='acelerar el tiempo (10 = 10 veces más rápido)')
     ap.add_argument('--fota', type=int, default=0, help='versión que "hay en el servidor FOTA" (0 = consola sin FOTA)')
+    ap.add_argument('--envia', type=int, default=300, help='periodo de II16/<CHIPID>/datos en s (lo cambia .../config {"envia":N})')
+    ap.add_argument('--corte-pajaro', type=float, default=0, help='el mando del pájaro se desconecta/reconecta cada N s (0 = nunca)')
     ConsolaSimulada(ap.parse_args()).ejecutar()

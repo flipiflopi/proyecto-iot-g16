@@ -28,7 +28,9 @@
 #define SUF_ESTADO        "/juego/estado"     // consola -> Node-RED (retenido)
 #define SUF_EVENTO        "/juego/evento"     // consola -> Node-RED (log)
 #define SUF_RESULTADO     "/juego/resultado"  // consola -> Node-RED (al final de cada partida)
-#define SUF_CONEXION      "/juego/conexion"   // consola -> Node-RED (retenido, con LWT)
+#define SUF_CONEXION      "/juego/conexion"   // consola -> Node-RED (retenido)
+// Topics obligatorios de cada placa: GRUPO/<CHIPID>/conexion (retenido; el de la consola lleva el LWT),
+// /datos, /config, /orden y GRUPO/all/... (ver nodos.h). Los de los mandos los publica la consola.
 
 // ---------- Pines de la placa base ----------
 #define PIN_BOTON_BASE    9      // BOOT: pulsar = iniciar / parar partida sin Node-RED
@@ -47,6 +49,9 @@
 #define ESTADO_REPOSO_MS      5000   // estado por MQTT el resto del tiempo
 #define REINTENTO_RESULTADO_MS 5000  // reenviar el resultado hasta recibir el ack
 #define RESULTADOS_PENDIENTES 4      // partidas sin confirmar que se guardan en flash
+
+#define DATOS_PERIODO_S       300    // "datos" de cada placa cada N s (lo cambia GRUPO/<id>/config {"envia":N})
+#define NODO_PERDIDO_MS       3000   // sin paquetes de un mando -> su conexion pasa a online:false
 
 // ---------- Opciones ----------
 #define MANDO_VIRTUAL     1      // 1 = la página acepta ratón/teclado si no hay mando real (?virtual=1)

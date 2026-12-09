@@ -6,7 +6,7 @@
 #include <esp_wifi.h>
 
 namespace {
-  struct Recibido { uint8_t mac[6]; uint8_t len; uint8_t datos[32]; };
+  struct Recibido { uint8_t mac[6]; uint8_t len; int8_t rssi; uint8_t datos[32]; };
 
   struct DatosMando {
     PaqueteOrientacion ultimo;
@@ -19,6 +19,7 @@ namespace {
     EntradaMando virt;
     uint32_t version, tVersion;
     uint8_t  estadoFota;
+    int8_t   rssi;
   };
 
   QueueHandle_t colaRx;
@@ -52,6 +53,11 @@ namespace {
     Recibido r;
     memcpy(r.mac, mac, 6);
     r.len = len;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    r.rssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
+#else
+    r.rssi = 0;
+#endif
     memcpy(r.datos, datos, len);
     xQueueSend(colaRx, &r, 0);
   }
@@ -90,6 +96,7 @@ namespace {
         d.ultimo = p;
         d.botonesAcum |= p.botones;
         d.tReal = millis();
+        d.rssi = r.rssi;
         bool nuevaMac = !d.macConocida || memcmp(d.mac, r.mac, 6) != 0;
         memcpy(d.mac, r.mac, 6);
         d.macConocida = true;
@@ -219,6 +226,23 @@ namespace Mandos {
     bool r = m[id].tReal && ahora - m[id].tReal < MANDO_PERDIDO_MS;
     taskEXIT_CRITICAL(&cerrojo);
     return r;
+  }
+
+  bool info(uint8_t id, InfoMando &i) {
+    i = {};
+    if (id < 1 || id > 2) return false;
+    DatosMando &d = m[id];
+    taskENTER_CRITICAL(&cerrojo);
+    bool conocida = d.macConocida;
+    memcpy(i.mac, d.mac, 6);
+    i.tUltimo = d.tReal;
+    i.rssi = d.rssi;
+    i.version = d.version;
+    i.paquetes = d.paquetes;
+    i.perdidos = d.perdidos;
+    i.yaw = d.ultimo.yaw; i.pitch = d.ultimo.pitch; i.roll = d.ultimo.roll;
+    taskEXIT_CRITICAL(&cerrojo);
+    return conocida;
   }
 
   void reiniciarContadores() {

@@ -1,0 +1,186 @@
+#include "nodos.h"
+#include "config.h"
+#include "mandos.h"
+#include "red.h"
+#include <WiFi.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+
+namespace {
+  const char *TIPO[3] = {"consola", "cazador", "pajaro"};
+  void (*eventoFn)(const char *, const char *) = nullptr;
+
+  uint32_t envia[3];                      // periodo de "datos" de cada placa (s)
+  uint32_t tDatos[3];                     // último envío
+  char     idPub[3][24];                  // id con el que se publicó la conexión
+  bool     onlinePub[3];
+  bool     republicar = false;
+
+  void chipId(const uint8_t *mac, char *b) { snprintf(b, 24, "esp32c3-%02X%02X%02X", mac[3], mac[4], mac[5]); }
+
+  String sufijo(const char *id, const char *tipo) { return String("/") + id + "/" + tipo; }
+
+  void guardarEnvia(uint8_t i) {
+    Preferences p;
+    p.begin("nodos", false);
+    char k[4] = {'e', char('0' + i), 0};
+    p.putUInt(k, envia[i]);
+    p.end();
+  }
+
+  void publicarConexionMando(uint8_t id, const char *chip, bool online) {
+    JsonDocument d;
+    d["CHIPID"] = chip;
+    d["online"] = online;
+    d["tipo"] = TIPO[id];
+    d["via"] = Red::idConsola();          // la consola publica en su nombre
+    String s;
+    serializeJson(d, s);
+    Red::publicar(sufijo(chip, "conexion").c_str(), s.c_str(), true);
+  }
+
+  void publicarDatos(uint8_t i, uint32_t ahora, const char *fase) {
+    JsonDocument d;
+    if (i == 0) {
+      d["CHIPID"] = Red::idConsola();
+      d["tipo"] = "consola";
+      d["Uptime"] = ahora;
+      JsonObject w = d["Wifi"].to<JsonObject>();
+      w["SSId"] = WiFi.SSID();
+      w["IP"] = WiFi.localIP().toString();
+      w["RSSI"] = WiFi.RSSI();
+      d["version"] = FW_CONSOLA;
+      d["fase"] = fase;
+      d["heap"] = ESP.getFreeHeap();
+    } else {
+      InfoMando m;
+      if (!Mandos::info(i, m)) return;
+      d["CHIPID"] = idPub[i];
+      d["tipo"] = TIPO[i];
+      d["via"] = Red::idConsola();
+      d["online"] = onlinePub[i];
+      d["version"] = m.version;
+      d["RSSI"] = m.rssi;                 // del último paquete ESP-NOW
+      d["visto_hace_ms"] = m.tUltimo ? ahora - m.tUltimo : -1;
+      d["paquetes"] = m.paquetes;
+      d["perdidos"] = m.perdidos;
+      d["yaw"] = roundf(m.yaw * 10) / 10;
+      d["pitch"] = roundf(m.pitch * 10) / 10;
+      d["roll"] = roundf(m.roll * 10) / 10;
+    }
+    d["envia"] = envia[i];
+    String s;
+    serializeJson(d, s);
+    Red::publicar(sufijo(i == 0 ? Red::idConsola() : idPub[i], "datos").c_str(), s.c_str());
+  }
+
+  // ¿A qué placas va dirigido? bit0 consola, bit1 cazador, bit2 pájaro
+  uint8_t destino(const char *nodo) {
+    if (strcmp(nodo, "all") == 0) return 0b111;
+    if (strcmp(nodo, Red::idConsola()) == 0) return 0b001;
+    uint8_t r = 0;
+    for (uint8_t i = 1; i <= 2; i++) if (idPub[i][0] && strcmp(nodo, idPub[i]) == 0) r |= 1 << i;
+    return r;
+  }
+
+  uint8_t patron(const char *t) {
+    static const char *n[] = {"", "corta", "doble", "larga", "triple", "suave"};
+    for (uint8_t i = 1; i <= VIB_SUAVE; i++) if (t && strcmp(t, n[i]) == 0) return i;
+    return VIB_CORTA;
+  }
+  uint8_t color(const char *t) {
+    static const char *n[] = {"auto", "verde", "rojo", "azul", "amarillo", "blanco", "apagado"};
+    for (uint8_t i = 0; i <= LED_APAGADO; i++) if (t && strcmp(t, n[i]) == 0) return i;
+    return LED_AUTO;
+  }
+}
+
+namespace Nodos {
+  void iniciar(void (*publicarEvento)(const char *, const char *)) {
+    eventoFn = publicarEvento;
+    Preferences p;
+    p.begin("nodos", true);
+    for (uint8_t i = 0; i < 3; i++) {
+      char k[4] = {'e', char('0' + i), 0};
+      envia[i] = p.getUInt(k, DATOS_PERIODO_S);
+      tDatos[i] = 0;
+      idPub[i][0] = 0;
+      onlinePub[i] = false;
+    }
+    p.end();
+  }
+
+  void alConectarMQTT() { republicar = true; }
+
+  const char *idMando(uint8_t id) { return (id >= 1 && id <= 2) ? idPub[id] : ""; }
+
+  bool alMensaje(const char *nodo, const char *tipo, const char *txt, unsigned int len) {
+    uint8_t dest = destino(nodo);
+    if (!dest) return false;              // otra placa del grupo (o un mando que aún no conocemos)
+    JsonDocument d;
+    if (len && deserializeJson(d, txt, len)) { Serial.printf("[NODOS] %s/%s: JSON no válido\n", nodo, tipo); return true; }
+    char extra[160];
+
+    if (strcmp(tipo, "config") == 0) {
+      if (!d["envia"].is<int>()) return true;               // null o ausente: no cambia
+      int e = d["envia"].as<int>();
+      if (e < 1 || e > 3600) { Serial.printf("[NODOS] %s: envia=%d fuera de rango (1..3600)\n", nodo, e); return true; }
+      for (uint8_t i = 0; i < 3; i++) {
+        if (!(dest & (1 << i))) continue;
+        envia[i] = e;
+        guardarEnvia(i);
+        tDatos[i] = 0;                    // publicar ya los datos con el periodo nuevo
+        Serial.printf("[NODOS] %s (%s): datos cada %d s\n", i == 0 ? Red::idConsola() : idPub[i], TIPO[i], e);
+      }
+      snprintf(extra, sizeof(extra), "\"nodo\":\"%s\",\"envia\":%d", nodo, e);
+      if (eventoFn) eventoFn("config_nodo", extra);
+    } else if (strcmp(tipo, "orden") == 0) {
+      const char *o = d["orden"] | "";
+      bool vib = strcmp(o, "vibrar") == 0, led = strcmp(o, "led") == 0;
+      if (!vib && !led) { Serial.printf("[NODOS] %s: orden \"%s\" desconocida (vibrar, led)\n", nodo, o); return true; }
+      for (uint8_t i = 1; i <= 2; i++) {
+        if (!(dest & (1 << i))) continue;
+        bool ok = vib ? Mandos::ordenar(i, ACC_VIBRAR, patron(d["patron"])) : Mandos::ordenar(i, ACC_LED, color(d["color"]));
+        snprintf(extra, sizeof(extra), "\"orden\":\"%s\",\"origen\":\"%s\",\"ok\":%s,\"mando\":\"%s\",\"valor\":\"%s\"",
+                 o, strcmp(nodo, "all") == 0 ? "all" : "nodo", ok ? "true" : "false", TIPO[i],
+                 vib ? (const char *)(d["patron"] | "corta") : (const char *)(d["color"] | "auto"));
+        if (eventoFn) eventoFn("orden", extra);
+      }
+    }
+    return true;
+  }
+
+  void bucle(uint32_t ahora, const char *fase) {
+    if (!Red::mqttOk()) return;
+
+    // Conexión de los mandos (en su nombre): cambia de id, se pierde o vuelve
+    for (uint8_t i = 1; i <= 2; i++) {
+      InfoMando m;
+      if (!Mandos::info(i, m)) continue;  // nunca visto
+      char chip[24];
+      chipId(m.mac, chip);
+      bool online = m.tUltimo && ahora - m.tUltimo < NODO_PERDIDO_MS;
+      if (strcmp(chip, idPub[i]) != 0) {  // otra placa hace ahora de este mando
+        if (idPub[i][0]) publicarConexionMando(i, idPub[i], false);
+        strlcpy(idPub[i], chip, sizeof(idPub[i]));
+        onlinePub[i] = !online;           // fuerza publicar abajo
+      }
+      if (online != onlinePub[i] || republicar) {
+        onlinePub[i] = online;
+        publicarConexionMando(i, chip, online);
+        Serial.printf("[NODOS] %s (%s) %s\n", chip, TIPO[i], online ? "online" : "OFFLINE");
+        if (online) tDatos[i] = 0;
+      }
+    }
+
+    // Datos periódicos (la consola siempre; los mandos solo si están conectados)
+    for (uint8_t i = 0; i < 3; i++) {
+      if (i > 0 && !onlinePub[i]) continue;
+      if (republicar || tDatos[i] == 0 || ahora - tDatos[i] >= envia[i] * 1000UL) {
+        tDatos[i] = ahora ? ahora : 1;
+        publicarDatos(i, ahora, fase);
+      }
+    }
+    republicar = false;
+  }
+}

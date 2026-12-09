@@ -16,6 +16,7 @@ Esa pestaña habla con la principal por *link nodes* y lee el estado de la conso
 | `/partida` | Configuración actual |
 | `/ranking` · `/ranking cazador` · `/ranking pajaro` | Top 5 general (victorias) o por papel (mejor puntuación) |
 | `/ultimas` | Últimas 5 partidas |
+| `/placas` | Las 3 placas: CHIPID, conexión, versión, señal y paquetes perdidos (topics `II16/<CHIPID>/...`) |
 | `/id` | Tu chatId (para que te autoricen) |
 | `/partida Iván Miguel 60` 🔒 | Envía la config (cazador, pájaro, segundos 15–300) y empieza la partida |
 | `/iniciar` · `/parar` 🔒 | Como los botones del dashboard |

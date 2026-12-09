@@ -19,6 +19,7 @@
     registro.*    JSON de configuración y resultados; partidas pendientes en flash
     web.* pagina.h servidor web + WebSocket + página
     fota.*        actualizar consola y mandos por WiFi (etapa 9)
+    nodos.*       topics obligatorios de cada placa (GRUPO/<CHIPID>/...), también en nombre de los mandos
   Contrato MQTT: Plan/CONTRATO-MQTT.md
 
   Librerías: "ESP Async WebServer" y "Async TCP" (ESP32Async), "PubSubClient",
@@ -37,6 +38,7 @@
 #include "registro.h"
 #include "web.h"
 #include "fota.h"
+#include "nodos.h"
 
 // ---------------- Comunicación entre tareas ----------------
 // loop() (MQTT, botón)  --colaOrdenes-->  tareaJuego (50 Hz)  --colaSalida-->  loop() (MQTT)
@@ -282,6 +284,7 @@ String estadoJson() {
   md["cazador"]["conectado"] = m1.conectado; md["cazador"]["virtual"] = m1.virtual_;
   md["pajaro"]["conectado"] = m2.conectado;  md["pajaro"]["virtual"] = m2.virtual_;
   md["cazador"]["version"] = m1.version;     md["pajaro"]["version"] = m2.version;   // 0 = no la ha dicho
+  md["cazador"]["id"] = Nodos::idMando(1);  md["pajaro"]["id"] = Nodos::idMando(2);   // CHIPID ("" = nunca visto)
   d["fota"] = Fota::paso();
   d["navegadores"] = Web::navegadores();
   d["ip"] = Red::ip();
@@ -296,6 +299,16 @@ String estadoJson() {
 }
 
 void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
+  // GRUPO/<nodo>/<tipo> que no es del juego: topics de cada placa o de grupo (nodos.cpp)
+  if (strncmp(sufijo, "/juego/", 7) != 0) {
+    char nodo[32];
+    const char *barra = strchr(sufijo + 1, '/');
+    if (!barra || barra - sufijo - 1 >= (int)sizeof(nodo)) return;
+    memcpy(nodo, sufijo + 1, barra - sufijo - 1);
+    nodo[barra - sufijo - 1] = 0;
+    Nodos::alMensaje(nodo, barra + 1, (const char *)datos, len);
+    return;
+  }
   String txt((const char *)datos, len);
   txt.trim();
   if (strcmp(sufijo, SUF_CONFIG) == 0) {
@@ -368,6 +381,7 @@ void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
 
 void alConectarMQTT() {
   Red::publicar(SUF_ESTADO, estadoJson().c_str(), true);
+  Nodos::alConectarMQTT();
 }
 
 void setup() {
@@ -403,6 +417,7 @@ void setup() {
   Web::iniciar();
   Red::iniciarMQTT(alMensajeMQTT, alConectarMQTT);
   Fota::iniciar([](const char *extra) { publicarEventoSimple("fota", extra); });
+  Nodos::iniciar(publicarEventoSimple);
 
   // 4) Tarea del juego
   colaOrdenes = xQueueCreate(8, sizeof(Orden));
@@ -508,6 +523,9 @@ void loop() {
 
   // --- FOTA (no hace nada si no se ha pedido) ---
   Fota::bucle(jugando, Red::mqttOk());
+
+  // --- Topics obligatorios de cada placa (conexión de los mandos, datos periódicos) ---
+  Nodos::bucle(ahora, nombreFase(fase));
 
   // --- Monitor serie ---
   while (Serial.available()) {
