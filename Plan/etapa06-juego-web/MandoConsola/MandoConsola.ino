@@ -16,7 +16,15 @@
    4) Gatillo (GPIO4): pulsar = disparo/turbo + vibración corta.
       Mantener 2 s = recentrar (apuntad antes al centro de la pantalla).
 
-  Monitor serie a 115200: z = recentrar, g = recalibrar giroscopio, b = buscar base.
+   5) FOTA (etapa 9): cuando la consola se lo ordena (ACC_FOTA), deja ESP-NOW, se
+      conecta a la WiFi, descarga su firmware (cazador.bin / pajaro.bin) y se
+      reinicia. Si no hay versión nueva o falla, vuelve a buscar la base.  LED blanco
+      Cada 5 s le dice a la consola su versión (FW_MANDO) por ESP-NOW.
+      Para la FOTA hace falta secrets.h (copiad secrets.example.h); sin él, todo
+      lo demás funciona igual.
+
+  Monitor serie a 115200: z = recentrar, g = recalibrar giroscopio, b = buscar base,
+  u = comprobar actualización ahora.
   Librería: "MPU6050" de Electronic Cats.
   ============================================================================
 */
@@ -29,10 +37,24 @@
 #include "I2Cdev.h"
 #include "MPU6050_6Axis_MotionApps20.h"
 #include "protocolo.h"   // el MISMO archivo que en la consola
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
+#include <WiFiClientSecure.h>
+#if __has_include("secrets.h")
+#include "secrets.h"     // WIFI_SSID, WIFI_PASS, FOTA_URL (solo para la FOTA)
+#endif
+#ifndef FOTA_URL
+#define FOTA_URL ""
+#endif
 
 // ---------------- CONFIGURACIÓN ----------------
+#ifndef ID_MANDO            // (preparar_version.py los pasa con -DID_MANDO=N -DFW_MANDO=N)
 #define ID_MANDO 1          // 1 = cazador, 2 = pájaro (cambiadlo en la segunda placa)
+#endif
 #define SENSOR_SIMULADO 0   // 1 = sin IMU (orientación falsa, como la prueba 09)
+#ifndef FW_MANDO
+#define FW_MANDO 1          // versión del firmware: SUBIDLA en cada versión que publiquéis en el servidor FOTA
+#endif
 
 const int PIN_SDA     = 6;
 const int PIN_SCL     = 7;
@@ -76,6 +98,8 @@ volatile uint32_t enviosOK = 0, enviosFallo = 0;
 volatile uint8_t  fallosSeguidos = 0;
 volatile uint8_t  colorConsola = LED_AUTO;   // LED pedido por la consola (LED_AUTO = el del mando)
 volatile bool     colorCambiado = false;
+volatile bool     fotaPedida = false;        // la consola ha mandado ACC_FOTA
+uint8_t           ultimoFota = FOTA_NADA;    // resultado del último intento (se lo decimos a la consola)
 
 struct Orientacion { float yaw, pitch, roll; };
 Orientacion abs_ = {0, 0, 0};     // última lectura absoluta
@@ -218,6 +242,7 @@ void alRecibir(const uint8_t *mac, const uint8_t *datos, int len) {
     if (!baseEncontrada || memcmp(mac, macBase, 6) != 0) return;
     if (m.canal == ACC_VIBRAR) vibrar((uint8_t)m.dato);              // xQueueSend vale desde aquí
     else if (m.canal == ACC_LED) { colorConsola = (uint8_t)m.dato; colorCambiado = true; }
+    else if (m.canal == ACC_FOTA) fotaPedida = true;                 // se hace en loop()
     return;
   }
   if (m.tipo != SOY_BASE || baseEncontrada) return;
@@ -268,6 +293,69 @@ void buscarBase() {
   ledVerde();
 }
 
+// ---------- FOTA ----------
+void enviarVersion() {
+  if (!baseEncontrada) return;
+  Msg v = {};
+  v.magic = MAGIC;
+  v.tipo  = VERSION_MANDO;
+  v.canal = ID_MANDO;
+  v.seq   = ultimoFota;
+  v.dato  = FW_MANDO;
+  esp_now_send(macBase, (uint8_t *)&v, sizeof(v));
+}
+
+// Deja ESP-NOW, se conecta a la WiFi y se actualiza. Si todo va bien se reinicia
+// dentro de httpUpdate.update(); si no, devuelve el resultado y vuelve a ESP-NOW.
+EstadoFota actualizarFirmware() {
+#ifndef WIFI_SSID
+  Serial.println("[FOTA] Sin secrets.h (WIFI_SSID/WIFI_PASS/FOTA_URL): no puedo actualizarme.");
+  return FOTA_SIN_CONFIG;
+#else
+  if (!strlen(FOTA_URL)) { Serial.println("[FOTA] FOTA_URL vacía en secrets.h"); return FOTA_SIN_CONFIG; }
+  const char *equipo = ID_MANDO == 1 ? "cazador" : "pajaro";
+  led(BRILLO_LED, BRILLO_LED, BRILLO_LED);   // blanco: actualizando
+  ledcWrite(PIN_MOTOR, 0);
+  Serial.printf("\n[FOTA] Conectando a la WiFi \"%s\" para actualizar (v%d)...\n", WIFI_SSID, FW_MANDO);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);        // como la consola (la C3 SuperMini va mejor así)
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(200);
+  if (WiFi.status() != WL_CONNECTED) { Serial.println("[FOTA] La WiFi no conecta"); WiFi.disconnect(); return FOTA_FALLO; }
+
+  bool https = strncmp(FOTA_URL, "https", 5) == 0;
+  WiFiClient normal;
+  WiFiClientSecure seguro;
+  seguro.setInsecure();
+  WiFiClient &cliente = https ? (WiFiClient &)seguro : normal;
+
+  // ¿Qué versión hay en el servidor?
+  HTTPClient http;
+  http.setTimeout(5000);
+  int32_t v = -1;
+  if (http.begin(cliente, String(FOTA_URL) + "/" + equipo + ".txt") && http.GET() == HTTP_CODE_OK) {
+    String t = http.getString();
+    t.trim();
+    if (t.length() && isDigit(t[0])) v = t.toInt();
+  }
+  http.end();
+  Serial.printf("[FOTA] Versión en el servidor: %ld (tengo la %d)\n", (long)v, FW_MANDO);
+  if (v < 0)        { WiFi.disconnect(); return FOTA_FALLO; }
+  if (v <= FW_MANDO) { WiFi.disconnect(); return FOTA_AL_DIA; }
+
+  httpUpdate.rebootOnUpdate(true);
+  httpUpdate.onProgress([](int actual, int total) {
+    static int ultimo = -10;
+    int pct = total > 0 ? actual * 100 / total : 0;
+    if (pct >= ultimo + 10) { ultimo = pct; Serial.printf("[FOTA] %d %%\n", pct); }
+  });
+  httpUpdate.update(cliente, String(FOTA_URL) + "/" + equipo + ".bin", String(FW_MANDO));
+  Serial.printf("[FOTA] ERROR: %s\n", httpUpdate.getLastErrorString().c_str());
+  WiFi.disconnect();
+  return FOTA_FALLO;
+#endif
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1500);
@@ -278,7 +366,7 @@ void setup() {
   colaVibracion = xQueueCreate(4, sizeof(uint8_t));
   xTaskCreate(tareaVibracion, "vibracion", 2048, nullptr, 3, nullptr);
 
-  Serial.printf("\n=== MANDO DE LA CONSOLA %d (%s) ===\n", ID_MANDO, ID_MANDO == 1 ? "cazador" : "pájaro");
+  Serial.printf("\n=== MANDO DE LA CONSOLA %d (%s) - firmware v%d ===\n", ID_MANDO, ID_MANDO == 1 ? "cazador" : "pájaro", FW_MANDO);
   if (!iniciarIMU()) {
     ledRojo();
     Serial.println("ERROR: la IMU no responde. Pasad la prueba 01 o poned SENSOR_SIMULADO 1.");
@@ -298,6 +386,7 @@ void setup() {
   esp_now_add_peer(&peer);
 
   buscarBase();
+  enviarVersion();
   ledAmarillo();                             // aún estabilizando
   Serial.printf("Estabilizando el DMP %lu s; después se recentra solo.\n", ESTABILIZAR_MS / 1000);
 }
@@ -315,6 +404,16 @@ void loop() {
   if (fallosSeguidos >= FALLOS_PARA_REBUSCAR) {
     Serial.println("\nLa base no responde (¿apagada o cambió de canal?)");
     buscarBase();
+    enviarVersion();
+    siguiente = millis();
+  }
+  // FOTA pedida por la consola (o 'u' por serie)
+  if (fotaPedida) {
+    fotaPedida = false;
+    ultimoFota = actualizarFirmware();       // si hay versión nueva, se reinicia aquí dentro
+    buscarBase();                            // no la había o falló: volver con la consola
+    enviarVersion();                         // y decirle cómo ha ido
+    if (recentradoInicial) ledVerde();
     siguiente = millis();
   }
   // LED pedido por la consola (turbo del pájaro: verde = listo, rojo = recargando)
@@ -333,7 +432,8 @@ void loop() {
 
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == 'b') { buscarBase(); siguiente = millis(); }
+    if (c == 'b') { buscarBase(); enviarVersion(); siguiente = millis(); }
+    else if (c == 'u') fotaPedida = true;
     else if (c == 'z') recentrar("serie");
     else if (c == 'g') {
 #if !SENSOR_SIMULADO
@@ -387,5 +487,6 @@ void loop() {
     Serial.printf("5 s: %lu confirmados, %lu sin ACK | IMU %lu lecturas/s | yaw %+.1f pitch %+.1f roll %+.1f\n",
                   enviosOK, enviosFallo, paquetesIMU / 5, p.yaw, p.pitch, p.roll);
     enviosOK = 0; enviosFallo = 0; paquetesIMU = 0;
+    enviarVersion();
   }
 }

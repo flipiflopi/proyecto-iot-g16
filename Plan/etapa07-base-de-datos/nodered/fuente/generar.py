@@ -145,7 +145,7 @@ const antes = flow.get('estado');
 flow.set('estado', e);
 flow.set('conexion', { online: true, consola: e.consola, ip: e.ip });
 global.set('consola_estado', e);              // para la pestaña de Telegram
-global.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });
+if (!global.get('consola_conexion')) global.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });   // lo normal: lo dice el topic conexion
 let log = null;
 if (!antes || antes.fase !== e.fase)
     log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };

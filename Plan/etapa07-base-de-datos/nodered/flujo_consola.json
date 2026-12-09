@@ -371,7 +371,7 @@
   "x": 440,
   "y": 460,
   "name": "Estado",
-  "func": "// Guarda el último estado; al log solo los cambios de fase (no cada segundo)\nconst e = msg.payload;\nif (!e || typeof e !== 'object') return null;\nconst antes = flow.get('estado');\nflow.set('estado', e);\nflow.set('conexion', { online: true, consola: e.consola, ip: e.ip });\nglobal.set('consola_estado', e);              // para la pestaña de Telegram\nglobal.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });\nlet log = null;\nif (!antes || antes.fase !== e.fase)\n    log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };\nnode.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text: e.fase + ' ' + (e.restante_s ?? '') });\nreturn [{ topic: 'estado', payload: e }, log];",
+  "func": "// Guarda el último estado; al log solo los cambios de fase (no cada segundo)\nconst e = msg.payload;\nif (!e || typeof e !== 'object') return null;\nconst antes = flow.get('estado');\nflow.set('estado', e);\nflow.set('conexion', { online: true, consola: e.consola, ip: e.ip });\nglobal.set('consola_estado', e);              // para la pestaña de Telegram\nif (!global.get('consola_conexion')) global.set('consola_conexion', { online: true, consola: e.consola, ip: e.ip });   // lo normal: lo dice el topic conexion\nlet log = null;\nif (!antes || antes.fase !== e.fase)\n    log = { payload: { tipo: 'fase', origen: e.consola, partida_id: e.partida_id || null, datos: { fase: e.fase, cazador: e.cazador, pajaro: e.pajaro } } };\nnode.status({ fill: e.fase === 'jugando' ? 'green' : 'blue', shape: 'dot', text: e.fase + ' ' + (e.restante_s ?? '') });\nreturn [{ topic: 'estado', payload: e }, log];",
   "outputs": 2,
   "timeout": 0,
   "noerr": 0,
@@ -1334,7 +1334,7 @@
   "z": "c0501e0000000001"
  },
  {
-  "id": "c0501e000000005f",
+  "id": "c0501e0000000060",
   "type": "comment",
   "x": 330,
   "y": 40,
@@ -1362,7 +1362,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000060",
+  "id": "c0501e0000000061",
   "type": "inject",
   "x": 150,
   "y": 80,
@@ -1381,7 +1381,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000061",
+  "id": "c0501e0000000062",
   "type": "comment",
   "x": 370,
   "y": 160,
@@ -1391,7 +1391,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000062",
+  "id": "c0501e0000000063",
   "type": "mongodb4",
   "x": 720,
   "y": 300,
@@ -1411,7 +1411,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000063",
+  "id": "c0501e0000000064",
   "type": "mongodb4",
   "x": 720,
   "y": 340,
@@ -1436,7 +1436,7 @@
   "x": 450,
   "y": 260,
   "name": "Comandos del bot",
-  "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)'));\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
+  "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)'));\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const ver = (x) => x && x.version ? 'v' + x.version : '?';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'Firmware: consola v' + esc(estado.version) + ' · cazador ' + ver(m.cazador) + ' · pájaro ' + ver(m.pajaro) +\n        (estado.fota && estado.fota !== 'inactiva' ? ' · 🔄 actualizando' : '') + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    flow.set('tg_fota_chat', { chatId, t: Date.now() });       // recibe los pasos de la FOTA\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
   "outputs": 6,
   "timeout": 0,
   "noerr": 0,
@@ -1448,25 +1448,25 @@
     "c0501e000000005d"
    ],
    [
+    "c0501e0000000066"
+   ],
+   [
     "c0501e0000000065"
-   ],
-   [
-    "c0501e0000000064"
-   ],
-   [
-    "c0501e0000000062"
    ],
    [
     "c0501e0000000063"
    ],
    [
-    "c0501e0000000066"
+    "c0501e0000000064"
+   ],
+   [
+    "c0501e0000000067"
    ]
   ],
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000066",
+  "id": "c0501e0000000067",
   "type": "delay",
   "x": 700,
   "y": 180,
@@ -1485,13 +1485,13 @@
   "outputs": 1,
   "wires": [
    [
-    "c0501e0000000065"
+    "c0501e0000000066"
    ]
   ],
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000065",
+  "id": "c0501e0000000066",
   "type": "link out",
   "name": "orden a la consola",
   "mode": "link",
@@ -1504,7 +1504,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000064",
+  "id": "c0501e0000000065",
   "type": "link out",
   "name": "config a la consola",
   "mode": "link",
@@ -1557,7 +1557,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000067",
+  "id": "c0501e0000000068",
   "type": "function",
   "x": 450,
   "y": 320,
@@ -1577,7 +1577,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000068",
+  "id": "c0501e0000000069",
   "type": "telegram receiver",
   "x": 170,
   "y": 260,
@@ -1590,13 +1590,13 @@
     "c0501e0000000056"
    ],
    [
-    "c0501e0000000067"
+    "c0501e0000000068"
    ]
   ],
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000069",
+  "id": "c0501e000000006a",
   "type": "comment",
   "x": 340,
   "y": 400,
@@ -1606,7 +1606,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006a",
+  "id": "c0501e000000006b",
   "type": "inject",
   "x": 170,
   "y": 440,
@@ -1631,7 +1631,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006b",
+  "id": "c0501e000000006c",
   "type": "inject",
   "x": 170,
   "y": 480,
@@ -1656,7 +1656,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006c",
+  "id": "c0501e000000006d",
   "type": "inject",
   "x": 170,
   "y": 520,
@@ -1681,7 +1681,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006d",
+  "id": "c0501e000000006e",
   "type": "inject",
   "x": 170,
   "y": 560,
@@ -1706,7 +1706,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006e",
+  "id": "c0501e000000006f",
   "type": "inject",
   "x": 170,
   "y": 600,
@@ -1731,7 +1731,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e000000006f",
+  "id": "c0501e0000000070",
   "type": "inject",
   "x": 170,
   "y": 640,
@@ -1756,7 +1756,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000070",
+  "id": "c0501e0000000071",
   "type": "inject",
   "x": 170,
   "y": 680,
@@ -1781,7 +1781,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000071",
+  "id": "c0501e0000000072",
   "type": "inject",
   "x": 170,
   "y": 720,
@@ -1811,7 +1811,7 @@
   "x": 450,
   "y": 800,
   "name": "respuesta a la orden",
-  "func": "// La consola confirma cada orden con un evento \"orden\" (ok = llegó al mando / se pudo hacer)\nconst e = msg.payload || {};\nif (e.tipo !== 'orden' || e.origen !== 'telegram') return null;\nconst pend = flow.get('tg_pendientes') || {};\nconst p = pend[e.orden];\nif (!p || Date.now() - p.t > 10000) return null;\ndelete pend[e.orden];\nflow.set('tg_pendientes', pend);\nlet t;\nif (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha.' : '⚠️ La consola aún no tiene FOTA (etapa 9).';\nelse if (e.ok) t = e.orden === 'vibrar' ? '📳 Vibración «' + e.valor + '» enviada al ' + e.mando + '.' : '💡 LED del ' + e.mando + ' en «' + e.valor + '».';\nelse t = '❌ El mando ' + e.mando + ' no está conectado (o no respondió).';\nreturn { payload: { chatId: p.chatId, type: 'message', content: t } };",
+  "func": "// La consola confirma cada orden con un evento \"orden\" (ok = llegó al mando / se pudo hacer)\nconst e = msg.payload || {};\nif (e.tipo !== 'orden' || e.origen !== 'telegram') return null;\nconst pend = flow.get('tg_pendientes') || {};\nconst p = pend[e.orden];\nif (!p || Date.now() - p.t > 10000) return null;\ndelete pend[e.orden];\nflow.set('tg_pendientes', pend);\nlet t;\nif (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha: os voy contando.' : '⚠️ No se puede actualizar: ' + (e.valor || 'error') + '.';\nelse if (e.ok) t = e.orden === 'vibrar' ? '📳 Vibración «' + e.valor + '» enviada al ' + e.mando + '.' : '💡 LED del ' + e.mando + ' en «' + e.valor + '».';\nelse t = '❌ El mando ' + e.mando + ' no está conectado (o no respondió).';\nreturn { payload: { chatId: p.chatId, type: 'message', content: t } };",
   "outputs": 1,
   "timeout": 0,
   "noerr": 0,
@@ -1826,7 +1826,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000072",
+  "id": "c0501e0000000073",
   "type": "comment",
   "x": 330,
   "y": 880,
@@ -1836,7 +1836,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000073",
+  "id": "c0501e0000000074",
   "type": "function",
   "x": 940,
   "y": 920,
@@ -1856,7 +1856,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000074",
+  "id": "c0501e0000000075",
   "type": "mongodb4",
   "x": 700,
   "y": 920,
@@ -1870,13 +1870,13 @@
   "name": "récords anteriores",
   "wires": [
    [
-    "c0501e0000000073"
+    "c0501e0000000074"
    ]
   ],
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000075",
+  "id": "c0501e0000000076",
   "type": "function",
   "x": 450,
   "y": 920,
@@ -1890,7 +1890,7 @@
   "libs": [],
   "wires": [
    [
-    "c0501e0000000074"
+    "c0501e0000000075"
    ]
   ],
   "z": "c0501e0000000010"
@@ -1904,7 +1904,7 @@
   "y": 920,
   "wires": [
    [
-    "c0501e0000000075"
+    "c0501e0000000076"
    ]
   ],
   "z": "c0501e0000000010"
@@ -1964,6 +1964,26 @@
   "z": "c0501e0000000010"
  },
  {
+  "id": "c0501e000000005f",
+  "type": "function",
+  "x": 450,
+  "y": 840,
+  "name": "pasos de la FOTA",
+  "func": "// Pasos de la FOTA (evento \"fota\" de la consola) -> chat que la pidió y canal\nconst e = msg.payload || {};\nif (e.tipo !== 'fota') return null;\nconst nombre = { consola: 'la consola', cazador: 'el mando del cazador', pajaro: 'el mando del pájaro' }[e.equipo] || '';\nconst Nombre = nombre ? nombre[0].toUpperCase() + nombre.slice(1) : '';\nlet t = null, alCanal = false;\nswitch (e.paso) {\ncase 'comprobando':        t = '🔎 Buscando versiones nuevas' + (e.origen && e.origen !== 'telegram' ? ' (' + e.origen + ')' : '') + '...'; break;\ncase 'al_dia':             t = '✔️ ' + Nombre + ' ya tiene la última versión (v' + e.version + ').'; break;\ncase 'no_conectado':       t = '➖ ' + Nombre + ' no está conectado: no se actualiza.'; break;\ncase 'mando_actualizando': t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '...'; break;\ncase 'mando_ok':           t = '✅ ' + Nombre + ' actualizado a la v' + e.version + '.'; alCanal = true; break;\ncase 'descargando':        t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '. Se reinicia; vuelve en unos segundos.'; break;\ncase 'actualizada':        t = '✅ ' + Nombre + ' actualizada: v' + e.version + ' → v' + e.nueva + '.'; alCanal = true; break;\ncase 'error':              t = '❌ ' + (Nombre ? Nombre + ': ' : 'FOTA: ') + (e.detalle || 'error') + '.'; alCanal = !!nombre; break;\ncase 'fin':                t = '🏁 Actualización terminada: ' + (e.detalle || '') + '.'; break;\n}\nif (!t) return null;\nconst out = [];\nconst c = flow.get('tg_fota_chat');\n// la consola se reinicia en mitad: se deja 10 min para el aviso de \"actualizada\"\nif (c && Date.now() - c.t < 600000) out.push({ payload: { chatId: c.chatId, type: 'message', content: t } });\nconst canal = flow.get('tg_canal');\nif (alCanal && canal) out.push({ payload: { chatId: canal, type: 'message', content: t, options: { disable_notification: true } } });\nreturn [out];",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "c0501e000000005d"
+   ]
+  ],
+  "z": "c0501e0000000010"
+ },
+ {
   "id": "c0501e0000000013",
   "type": "link in",
   "name": "Telegram: eventos",
@@ -1973,13 +1993,14 @@
   "wires": [
    [
     "c0501e000000005a",
-    "c0501e000000005b"
+    "c0501e000000005b",
+    "c0501e000000005f"
    ]
   ],
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000076",
+  "id": "c0501e0000000077",
   "type": "debug",
   "x": 1420,
   "y": 600,
@@ -1996,7 +2017,7 @@
   "z": "c0501e0000000010"
  },
  {
-  "id": "c0501e0000000077",
+  "id": "c0501e0000000078",
   "type": "telegram sender",
   "x": 1420,
   "y": 560,
@@ -2018,8 +2039,8 @@
   "y": 580,
   "wires": [
    [
-    "c0501e0000000077",
-    "c0501e0000000076"
+    "c0501e0000000078",
+    "c0501e0000000077"
    ]
   ],
   "z": "c0501e0000000010"

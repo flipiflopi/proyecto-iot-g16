@@ -48,6 +48,9 @@ class ConsolaSimulada:
         self.foto = dict(restante_s=60, vidas=3, balas=5, puntos_cazador=0, puntos_pajaro=0)
         self.lock = threading.Lock()
         self.t0 = time.monotonic()
+        self.versiones = {'consola': 1, 'cazador': 1, 'pajaro': 1}   # firmware de cada equipo (FOTA)
+        self.fota = 'inactiva'
+        self.reiniciando = False                                       # reinicio simulado tras la FOTA
         self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id + '-' + str(random.randint(0, 9999)))
         if a.usuario:
             self.cli.username_pw_set(a.usuario, a.clave)
@@ -66,7 +69,7 @@ class ConsolaSimulada:
         print(f'[MQTT] Conectado a {self.a.broker} (rc={rc})')
         for s in ('/juego/config', '/juego/orden', '/juego/ack'):
             cli.subscribe(self.t(s), qos=1)
-        self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': 'simulador', 'grupo': self.g}, True)
+        self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': str(self.versiones['consola']), 'grupo': self.g}, True)
         self.publicar_estado()
 
     def al_mensaje(self, cli, ud, m):
@@ -103,7 +106,15 @@ class ConsolaSimulada:
             elif orden in ('vibrar', 'led'):
                 ok = d.get('mando') in ('cazador', 'pajaro')       # mandos virtuales: siempre "llegan"
             elif orden == 'actualizar':
-                ok = False                                          # FOTA: etapa 9
+                if self.fase in ('jugando', 'cuenta_atras'):
+                    ok, d['patron'] = False, 'partida en marcha'
+                elif not self.a.fota:
+                    ok, d['patron'] = False, 'sin FOTA_URL en secrets.h'
+                elif self.fota != 'inactiva':
+                    ok, d['patron'] = False, 'ya hay una actualizacion en marcha'
+                else:
+                    self.fota = 'pedida'
+                    threading.Thread(target=self.simular_fota, args=(d.get('origen', 'node-red'),), daemon=True).start()
             ev = {'tipo': 'orden', 'orden': orden, 'origen': d.get('origen', 'node-red'), 'ok': ok}
             if d.get('mando'):
                 ev['mando'] = d['mando']
@@ -119,6 +130,44 @@ class ConsolaSimulada:
                 print(f'[MQTT] Node-RED confirma {pid} guardada en MongoDB (pendientes: {len(self.pendientes)})')
                 self.publicar_estado()
 
+    def simular_fota(self, origen):
+        # Mismos eventos que Consola/fota.cpp; el "servidor" tiene la versión --fota de todo
+        nueva = self.a.fota
+        f = lambda paso, **k: self.evento({'tipo': 'fota', 'paso': paso, 'origen': origen, **k})
+        time.sleep(0.5)
+        f('comprobando')
+        self.fota = 'mandos'
+        bien = 0
+        for m in ('cazador', 'pajaro'):
+            v = self.versiones[m]
+            if v >= nueva:
+                f('al_dia', equipo=m, version=v)
+                continue
+            f('mando_actualizando', equipo=m, version=v, nueva=nueva)
+            time.sleep(3)
+            self.versiones[m] = nueva
+            f('mando_ok', equipo=m, version=nueva)
+            bien += 1
+        v = self.versiones['consola']
+        if v >= nueva:
+            f('al_dia', equipo='consola', version=v)
+            f('fin', detalle=f'{bien} actualizados, 0 errores')
+            self.fota = 'inactiva'
+            self.publicar_estado()
+            return
+        f('descargando', equipo='consola', version=v, nueva=nueva)
+        time.sleep(1)
+        print('[FOTA] Reinicio simulado de la consola')
+        self.reiniciando = True
+        self.pub('/juego/conexion', {'online': False, 'consola': self.id}, True)
+        time.sleep(3)
+        self.versiones['consola'] = nueva
+        self.fota = 'inactiva'
+        self.reiniciando = False
+        self.pub('/juego/conexion', {'online': True, 'consola': self.id, 'ip': '127.0.0.1', 'version': str(nueva), 'grupo': self.g}, True)
+        f('actualizada', equipo='consola', version=v, nueva=nueva)
+        self.publicar_estado()
+
     def evento(self, e):
         self.pub('/juego/evento', {'consola': self.id, **e})
 
@@ -126,11 +175,12 @@ class ConsolaSimulada:
         with self.lock:
             f = dict(self.foto)
         self.pub('/juego/estado', {
-            'consola': self.id, 'version': 'simulador', 'fase': self.fase, 'partida_id': self.partida_id,
+            'consola': self.id, 'version': str(self.versiones['consola']), 'fase': self.fase, 'partida_id': self.partida_id,
             'cazador': self.cfg['cazador'], 'pajaro': self.cfg['pajaro'], 'escenario': self.cfg['escenario'],
             'duracion_s': self.cfg['duracion_s'], **f,
-            'mandos': {'cazador': {'conectado': True, 'virtual': True}, 'pajaro': {'conectado': True, 'virtual': True}},
-            'navegadores': 0, 'ip': '127.0.0.1', 'url': '', 'rssi': 0, 'heap': 0,
+            'mandos': {'cazador': {'conectado': True, 'virtual': True, 'version': self.versiones['cazador']},
+                       'pajaro': {'conectado': True, 'virtual': True, 'version': self.versiones['pajaro']}},
+            'fota': self.fota, 'navegadores': 0, 'ip': '127.0.0.1', 'url': '', 'rssi': 0, 'heap': 0,
             'uptime_s': int(time.monotonic() - self.t0), 'pendientes': len(self.pendientes)}, True)
 
     # ---------------- Partida simulada ----------------
@@ -280,7 +330,7 @@ class ConsolaSimulada:
                 while True:
                     time.sleep(1)
                     if self.fase != 'jugando':
-                        self.publicar_estado() if int(time.time()) % 5 == 0 else None
+                        self.publicar_estado() if int(time.time()) % 5 == 0 and not self.reiniciando else None
         except KeyboardInterrupt:
             pass
         finally:
@@ -300,4 +350,5 @@ if __name__ == '__main__':
     ap.add_argument('--id', default='esp32c3-SIM001', help='identificador de la consola simulada')
     ap.add_argument('--auto', type=int, default=0, help='jugar N partidas solo y salir')
     ap.add_argument('--rapido', type=float, default=1.0, help='acelerar el tiempo (10 = 10 veces más rápido)')
+    ap.add_argument('--fota', type=int, default=0, help='versión que "hay en el servidor FOTA" (0 = consola sin FOTA)')
     ConsolaSimulada(ap.parse_args()).ejecutar()

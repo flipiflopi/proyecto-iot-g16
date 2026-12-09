@@ -2,7 +2,8 @@
 //  PROTOCOLO ESP-NOW consola <-> mandos (el MISMO archivo en MandoConsola)
 // ============================================================================
 //  Compatible con la prueba 09 y con MandoIMU (etapa 3): emparejamiento y
-//  orientación no cambian. Lo nuevo es ORDEN_MANDO (consola -> mando).
+//  orientación no cambian. Lo nuevo es ORDEN_MANDO (consola -> mando) y, para la
+//  FOTA (etapa 9), VERSION_MANDO (mando -> consola) y la acción ACC_FOTA.
 #pragma once
 #include <stdint.h>
 
@@ -12,6 +13,7 @@ enum TipoMsg : uint8_t {
   BUSCAR_BASE = 1,    // mando -> broadcast: ¿dónde estás?
   SOY_BASE    = 2,    // consola -> mando: estoy en el canal X
   ORIENTACION = 10,   // mando -> consola, 50 Hz
+  VERSION_MANDO = 11, // mando -> consola, cada 5 s: canal = id, dato = versión del firmware, seq = EstadoFota
   ORDEN_MANDO = 20    // consola -> mando: vibrar, LED... (unicast con ACK)
 };
 
@@ -34,7 +36,10 @@ typedef struct __attribute__((packed)) {
   uint8_t  botones;   // bit0 = gatillo / turbo
 } PaqueteOrientacion;
 
-enum AccionMando : uint8_t { ACC_VIBRAR = 1, ACC_LED = 2 };
+enum AccionMando : uint8_t { ACC_VIBRAR = 1, ACC_LED = 2, ACC_FOTA = 3 };   // ACC_FOTA: dato = versión que hay en el servidor
+
+// Resultado del último intento de FOTA del mando (campo seq de VERSION_MANDO)
+enum EstadoFota : uint8_t { FOTA_NADA = 0, FOTA_FALLO = 1, FOTA_AL_DIA = 2, FOTA_SIN_CONFIG = 3 };
 
 enum PatronVibracion : uint8_t {
   VIB_CORTA = 1,      // impacto (cazador), disparo

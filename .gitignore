@@ -25,3 +25,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# FOTA: versiones preparadas en el PC (se generan con preparar_version.py)
+Plan/etapa09-fota/servidor/II16/

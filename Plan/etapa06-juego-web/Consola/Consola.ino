@@ -18,11 +18,12 @@
     red.*         WiFi + MQTT
     registro.*    JSON de configuración y resultados; partidas pendientes en flash
     web.* pagina.h servidor web + WebSocket + página
+    fota.*        actualizar consola y mandos por WiFi (etapa 9)
   Contrato MQTT: Plan/CONTRATO-MQTT.md
 
   Librerías: "ESP Async WebServer" y "Async TCP" (ESP32Async), "PubSubClient",
   "ArduinoJson" (7.x). Copiad secrets.example.h como secrets.h y rellenadlo.
-  Monitor serie (115200): i = iniciar, p = parar, r = reiniciar, s = estado.
+  Monitor serie (115200): i = iniciar, p = parar, r = reiniciar, s = estado, u = FOTA.
   ============================================================================
 */
 #include <WiFi.h>
@@ -35,6 +36,7 @@
 #include "red.h"
 #include "registro.h"
 #include "web.h"
+#include "fota.h"
 
 // ---------------- Comunicación entre tareas ----------------
 // loop() (MQTT, botón)  --colaOrdenes-->  tareaJuego (50 Hz)  --colaSalida-->  loop() (MQTT)
@@ -279,6 +281,8 @@ String estadoJson() {
   JsonObject md = d["mandos"].to<JsonObject>();
   md["cazador"]["conectado"] = m1.conectado; md["cazador"]["virtual"] = m1.virtual_;
   md["pajaro"]["conectado"] = m2.conectado;  md["pajaro"]["virtual"] = m2.virtual_;
+  md["cazador"]["version"] = m1.version;     md["pajaro"]["version"] = m2.version;   // 0 = no la ha dicho
+  d["fota"] = Fota::paso();
   d["navegadores"] = Web::navegadores();
   d["ip"] = Red::ip();
   d["url"] = String("http://") + Red::ip() + "/";
@@ -339,8 +343,13 @@ void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
       for (uint8_t i = 0; i <= LED_APAGADO; i++) if (valor == col[i]) c = i;
       ok = idMando && Mandos::ordenar(idMando, ACC_LED, c);
     } else if (orden == "actualizar") {
-      Serial.println("[MQTT] FOTA: se implementa en la etapa 9");
-      ok = false;
+      Fase f;
+      taskENTER_CRITICAL(&cerrojoFoto);
+      f = fotoCompartida.fase;
+      taskEXIT_CRITICAL(&cerrojoFoto);
+      const char *motivo = Fota::pedir(origen.c_str(), true, f == FASE_JUGANDO || f == FASE_CUENTA_ATRAS);
+      ok = motivo == nullptr;
+      if (motivo) valor = motivo;       // va en el evento como "valor"
     } else { Serial.println("[MQTT] Orden desconocida"); return; }
     String extra = String("\"orden\":\"") + orden + "\",\"origen\":\"" + origen + "\",\"ok\":" + (ok ? "true" : "false");
     if (mando.length()) extra += String(",\"mando\":\"") + mando + "\"";
@@ -393,6 +402,7 @@ void setup() {
   if (!Mandos::iniciar(Red::canal())) { Serial.println("Error iniciando ESP-NOW"); led(BRILLO_LED, 0, 0); while (true) delay(1000); }
   Web::iniciar();
   Red::iniciarMQTT(alMensajeMQTT, alConectarMQTT);
+  Fota::iniciar([](const char *extra) { publicarEventoSimple("fota", extra); });
 
   // 4) Tarea del juego
   colaOrdenes = xQueueCreate(8, sizeof(Orden));
@@ -401,7 +411,7 @@ void setup() {
 
   Serial.printf("\n>>> Juego:   http://%s/      (sin mandos: http://%s/?virtual=1)\n", Red::ip().c_str(), Red::ip().c_str());
   Serial.printf(">>> MQTT:    %s/juego/...  (ver Plan/CONTRATO-MQTT.md)\n", GRUPO);
-  Serial.println(">>> Botón BOOT: iniciar / parar.  Serie: i, p, r, s\n");
+  Serial.printf(">>> FOTA: firmware v%d.  Botón BOOT: iniciar / parar; mantenerlo %u s = actualizar.  Serie: i, p, r, s, u\n\n", FW_CONSOLA, FOTA_PULSACION_MS / 1000);
 }
 
 void loop() {
@@ -477,14 +487,27 @@ void loop() {
     ledFase(fase, gan);
   }
 
-  // --- Botón BOOT de la consola: iniciar / parar sin Node-RED ---
+  bool jugando = fase == FASE_JUGANDO || fase == FASE_CUENTA_ATRAS;
+
+  // --- Botón BOOT de la consola: pulsar = iniciar / parar; mantener = FOTA ---
+  static bool largaHecha = false;
   bool boton = digitalRead(PIN_BOTON_BASE);
-  if (boton == LOW && botonAnt == HIGH && ahora - tBoton > 300) {
-    tBoton = ahora;
-    if (fase == FASE_JUGANDO || fase == FASE_CUENTA_ATRAS) ordenar(ORD_PARAR); else ordenar(ORD_INICIAR);
-    publicarEventoSimple("orden", (String("\"orden\":\"") + (fase == FASE_JUGANDO ? "parar" : "iniciar") + "\",\"origen\":\"boton\"").c_str());
+  if (boton == LOW && botonAnt == HIGH && ahora - tBoton > 300) { tBoton = ahora; largaHecha = false; }
+  if (boton == LOW && !largaHecha && ahora - tBoton >= FOTA_PULSACION_MS) {
+    largaHecha = true;
+    const char *motivo = Fota::pedir("boton", true, jugando);
+    Serial.printf("[FOTA] Pulsación larga: %s\n", motivo ? motivo : "actualizando");
+  }
+  static uint32_t tAccion = 0;
+  if (boton == HIGH && botonAnt == LOW && !largaHecha && ahora - tBoton > 30 && ahora - tAccion > 300) {   // al soltar una pulsación corta (300 ms de antirrebote, como antes)
+    tAccion = ahora;
+    if (jugando) ordenar(ORD_PARAR); else ordenar(ORD_INICIAR);
+    publicarEventoSimple("orden", (String("\"orden\":\"") + (jugando ? "parar" : "iniciar") + "\",\"origen\":\"boton\",\"ok\":true").c_str());
   }
   botonAnt = boton;
+
+  // --- FOTA (no hace nada si no se ha pedido) ---
+  Fota::bucle(jugando, Red::mqttOk());
 
   // --- Monitor serie ---
   while (Serial.available()) {
@@ -493,6 +516,7 @@ void loop() {
     else if (ch == 'p') ordenar(ORD_PARAR);
     else if (ch == 'r') ordenar(ORD_REINICIAR);
     else if (ch == 's') Serial.println(estadoJson());
+    else if (ch == 'u') { const char *m = Fota::pedir("serie", true, jugando); Serial.printf("[FOTA] %s\n", m ? m : "actualizando"); }
   }
 
   if (ahora - tLimpia >= 1000) { tLimpia = ahora; Web::limpiar(); }

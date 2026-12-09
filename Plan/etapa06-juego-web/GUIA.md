@@ -40,7 +40,7 @@ a los mandos y **registra todos los datos de cada partida**, que envía a la bas
 - **Vibración** (la decide la consola): impacto (corta en el cazador, larga en el pájaro), cargador vacío (doble),
   "te están apuntando" (suave en el pájaro), fin (triple en los dos).
 - **LED de la consola:** azul esperando · amarillo cuenta atrás · verde jugando · naranja gana el cazador · celeste gana el pájaro · morado parada.
-- **Sin Node-RED también funciona:** botón **BOOT** de la consola = iniciar/parar, con la última config guardada en la flash.
+- **Sin Node-RED también funciona:** botón **BOOT** de la consola = iniciar/parar, con la última config guardada en la flash. Mantenerlo 2 s = actualizar las placas ([FOTA, etapa 9](../etapa09-fota/GUIA.md)).
 - **Registro:** al terminar, genera el JSON completo de la partida (jugadores, puntos, impactos con su segundo, disparos, precisión,
   recargas, turbos, vidas, ganador, config usada, paquetes perdidos de cada mando), lo guarda en la flash y lo manda por MQTT
   hasta que Node-RED confirma que está en MongoDB.
@@ -55,7 +55,7 @@ Si el Arduino IDE da errores de ruta larga, copiad las carpetas `Consola` y `Man
 2. Subid `Consola.ino` a la placa base. Monitor serie (115200): sale la IP.
 3. En el PC (misma WiFi) abrid `http://<IP>/?virtual=1`: **ratón** = mira del cazador (clic = disparar, tecla **R** = recargar),
    **flechas/WASD** = pájaro, **espacio** = turbo.
-4. Monitor serie: `i` = iniciar, `p` = parar, `s` = estado. O el botón BOOT.
+4. Monitor serie: `i` = iniciar, `p` = parar, `s` = estado, `u` = FOTA. O el botón BOOT.
 5. ✅ Se juega una partida completa y al final sale `[PARTIDA] ... terminada -> resultado enviado` con el JSON.
 
 ### 2. Con los mandos

@@ -17,6 +17,8 @@ namespace {
     int32_t  ultimoSeq;
     uint32_t paquetes, perdidos;
     EntradaMando virt;
+    uint32_t version, tVersion;
+    uint8_t  estadoFota;
   };
 
   QueueHandle_t colaRx;
@@ -93,6 +95,18 @@ namespace {
         d.macConocida = true;
         taskEXIT_CRITICAL(&cerrojo);
         if (nuevaMac) asegurarPeer(r.mac);
+
+      } else if (tipo == VERSION_MANDO && r.len == sizeof(Msg)) {
+        Msg v;
+        memcpy(&v, r.datos, sizeof(v));
+        if (v.canal < 1 || v.canal > 2) continue;
+        taskENTER_CRITICAL(&cerrojo);
+        bool cambia = m[v.canal].version != v.dato || m[v.canal].estadoFota != v.seq;
+        m[v.canal].version = v.dato;
+        m[v.canal].estadoFota = (uint8_t)v.seq;
+        m[v.canal].tVersion = millis();
+        taskEXIT_CRITICAL(&cerrojo);
+        if (cambia) Serial.printf("[MANDOS] %s: firmware v%lu (FOTA: %u)\n", v.canal == 1 ? "Cazador" : "Pájaro", (unsigned long)v.dato, v.seq);
       }
     }
   }
@@ -146,7 +160,7 @@ namespace Mandos {
 #endif
   }
 
-  bool ordenar(uint8_t id, AccionMando accion, uint8_t parametro) {
+  bool ordenar(uint8_t id, AccionMando accion, uint32_t parametro) {
     if (id < 1 || id > 2) return false;
     uint8_t mac[6];
     bool ok;
@@ -171,6 +185,7 @@ namespace Mandos {
     taskENTER_CRITICAL(&cerrojo);
     s.paquetes = d.paquetes;
     s.perdidos = d.perdidos;
+    s.version = d.version;
     bool real = d.tReal && ahora - d.tReal < MANDO_PERDIDO_MS;
     bool virt = d.tVirtual && ahora - d.tVirtual < MANDO_PERDIDO_MS;
     s.conectado = real || virt;
@@ -179,6 +194,31 @@ namespace Mandos {
     bool conocida = d.macConocida;
     taskEXIT_CRITICAL(&cerrojo);
     if (conocida) macATexto(mac, s.mac); else strcpy(s.mac, s.virtual_ ? "virtual" : "-");
+  }
+
+  uint32_t version(uint8_t id) {
+    if (id < 1 || id > 2) return 0;
+    taskENTER_CRITICAL(&cerrojo);
+    uint32_t v = m[id].version;
+    taskEXIT_CRITICAL(&cerrojo);
+    return v;
+  }
+
+  EstadoFota estadoFota(uint8_t id, uint32_t *cuando) {
+    if (id < 1 || id > 2) return FOTA_NADA;
+    taskENTER_CRITICAL(&cerrojo);
+    uint8_t e = m[id].estadoFota;
+    if (cuando) *cuando = m[id].tVersion;
+    taskEXIT_CRITICAL(&cerrojo);
+    return (EstadoFota)e;
+  }
+
+  bool conectadoReal(uint8_t id, uint32_t ahora) {
+    if (id < 1 || id > 2) return false;
+    taskENTER_CRITICAL(&cerrojo);
+    bool r = m[id].tReal && ahora - m[id].tReal < MANDO_PERDIDO_MS;
+    taskEXIT_CRITICAL(&cerrojo);
+    return r;
   }
 
   void reiniciarContadores() {

@@ -9,3 +9,7 @@
 #define MQTT_PORT   1883
 #define MQTT_USER   "II16"                // Usuario del grupo
 #define MQTT_PASS   "CLAVE_DEL_GRUPO"     // Campus Virtual: "Credenciales del grupo"
+
+// Servidor FOTA (etapa 9): carpeta con consola.txt/.bin, cazador.txt/.bin y pajaro.txt/.bin.
+// Prueba en el PC: "http://IP_DEL_PC:8000/II16" (ver Plan/etapa09-fota/GUIA.md). "" = sin FOTA.
+#define FOTA_URL    ""

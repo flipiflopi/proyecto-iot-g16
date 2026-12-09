@@ -6,7 +6,7 @@ TAB_PRINCIPAL = TAB
 TAB = TAB_TG            # los nodos que se creen a partir de aquí van a la pestaña de Telegram
 
 BOT = nid()
-FN_CMD, FN_FMT_RANK, FN_FMT_ULT, FN_FMT_PART, FN_RESP_ORDEN, FN_CANAL_EV, FN_CANAL_CON, LI_ENVIAR, FN_CFG_TG = (nid() for _ in range(9))
+FN_CMD, FN_FMT_RANK, FN_FMT_ULT, FN_FMT_PART, FN_RESP_ORDEN, FN_CANAL_EV, FN_CANAL_CON, LI_ENVIAR, FN_CFG_TG, FN_FOTA = (nid() for _ in range(10))
 
 comentario('⚙ Configuración de Telegram: canal y quién puede controlar la consola (editad esta función)', 330, 40,
            'Pon el token del bot en el nodo de configuración "Bot de la consola" (doble clic en "Mensajes al bot" -> lápiz).\n'
@@ -71,12 +71,15 @@ case '/estado': {
     const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;
     const m = estado.mandos || {};
     const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';
+    const ver = (x) => x && x.version ? 'v' + x.version : '?';
     const min = Math.floor((estado.uptime_s || 0) / 60);
     return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\n' +
         'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\n' +
         '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\n' +
         'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\n' +
         'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\n' +
+        'Firmware: consola v' + esc(estado.version) + ' · cazador ' + ver(m.cazador) + ' · pájaro ' + ver(m.pajaro) +
+        (estado.fota && estado.fota !== 'inactiva' ? ' · 🔄 actualizando' : '') + '\n' +
         'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +
         (estado.pendientes ? '\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +
         (estado.url ? '\nJuego: ' + esc(estado.url) : '')));
@@ -118,6 +121,7 @@ case '/actualizar':
     if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));
     if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));
     pendiente('actualizar');
+    flow.set('tg_fota_chat', { chatId, t: Date.now() });       // recibe los pasos de la FOTA
     return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));
 case '/ranking': {
     const papel = (args[0] || '').toLowerCase().replace('á', 'a');
@@ -199,7 +203,7 @@ if (!p || Date.now() - p.t > 10000) return null;
 delete pend[e.orden];
 flow.set('tg_pendientes', pend);
 let t;
-if (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha.' : '⚠️ La consola aún no tiene FOTA (etapa 9).';
+if (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha: os voy contando.' : '⚠️ No se puede actualizar: ' + (e.valor || 'error') + '.';
 else if (e.ok) t = e.orden === 'vibrar' ? '📳 Vibración «' + e.valor + '» enviada al ' + e.mando + '.' : '💡 LED del ' + e.mando + ' en «' + e.valor + '».';
 else t = '❌ El mando ' + e.mando + ' no está conectado (o no respondió).';
 return { payload: { chatId: p.chatId, type: 'message', content: t } };'''
@@ -248,7 +252,33 @@ link_in(LI_TG_PARTIDA, 'Telegram: partida nueva', 175, 920, [[FN_PREP]])
 funcion('consola al canal', CANAL_CON, 450, 960, [[LI_ENVIAR]], id=FN_CANAL_CON)
 link_in(LI_TG_CONEX, 'Telegram: conexión', 175, 960, [[FN_CANAL_CON]])
 funcion('mando desconectado al canal', CANAL_EV, 450, 1000, [[LI_ENVIAR]], id=FN_CANAL_EV)
-link_in(LI_TG_EV, 'Telegram: eventos', 175, 800, [[FN_RESP_ORDEN, FN_CANAL_EV]])
+FOTA_JS = r'''// Pasos de la FOTA (evento "fota" de la consola) -> chat que la pidió y canal
+const e = msg.payload || {};
+if (e.tipo !== 'fota') return null;
+const nombre = { consola: 'la consola', cazador: 'el mando del cazador', pajaro: 'el mando del pájaro' }[e.equipo] || '';
+const Nombre = nombre ? nombre[0].toUpperCase() + nombre.slice(1) : '';
+let t = null, alCanal = false;
+switch (e.paso) {
+case 'comprobando':        t = '🔎 Buscando versiones nuevas' + (e.origen && e.origen !== 'telegram' ? ' (' + e.origen + ')' : '') + '...'; break;
+case 'al_dia':             t = '✔️ ' + Nombre + ' ya tiene la última versión (v' + e.version + ').'; break;
+case 'no_conectado':       t = '➖ ' + Nombre + ' no está conectado: no se actualiza.'; break;
+case 'mando_actualizando': t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '...'; break;
+case 'mando_ok':           t = '✅ ' + Nombre + ' actualizado a la v' + e.version + '.'; alCanal = true; break;
+case 'descargando':        t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '. Se reinicia; vuelve en unos segundos.'; break;
+case 'actualizada':        t = '✅ ' + Nombre + ' actualizada: v' + e.version + ' → v' + e.nueva + '.'; alCanal = true; break;
+case 'error':              t = '❌ ' + (Nombre ? Nombre + ': ' : 'FOTA: ') + (e.detalle || 'error') + '.'; alCanal = !!nombre; break;
+case 'fin':                t = '🏁 Actualización terminada: ' + (e.detalle || '') + '.'; break;
+}
+if (!t) return null;
+const out = [];
+const c = flow.get('tg_fota_chat');
+// la consola se reinicia en mitad: se deja 10 min para el aviso de "actualizada"
+if (c && Date.now() - c.t < 600000) out.push({ payload: { chatId: c.chatId, type: 'message', content: t } });
+const canal = flow.get('tg_canal');
+if (alCanal && canal) out.push({ payload: { chatId: canal, type: 'message', content: t, options: { disable_notification: true } } });
+return [out];'''
+funcion('pasos de la FOTA', FOTA_JS, 450, 840, [[LI_ENVIAR]], id=FN_FOTA)
+link_in(LI_TG_EV, 'Telegram: eventos', 175, 800, [[FN_RESP_ORDEN, FN_CANAL_EV, FN_FOTA]])
 
 # ---------------- Envío ----------------
 DBG_TG = nodo('debug', 1420, 600, [], name='Lo que se envía a Telegram', active=True, tosidebar=True, console=False, tostatus=False,

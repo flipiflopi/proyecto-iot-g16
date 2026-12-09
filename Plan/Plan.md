@@ -131,12 +131,16 @@ Un único firmware; el rol (BASE / CAZADOR / PÁJARO) se decide por configuraci�
 
 **Se prueba con** la consola simulada y los inject de la pestaña de Telegram, sin token ni placas.
 
-## Etapa 9 — FOTA completo 🟢
+## Etapa 9 — FOTA completo 🟢 (código) / 🔴 (prueba)
 📁 Carpeta y guía: [etapa09-fota/GUIA.md](etapa09-fota/GUIA.md)
-- ⬜ Base: al arrancar, por MQTT, pulsación larga y periódica (configurable, 0 = no)
-- ⬜ Mandos: orden por ESP-NOW desde la base → WiFi temporal → descarga → vuelta a ESP-NOW
-- ⬜ Versión de cada nodo consultable por Telegram (`/estado`); no actualizar durante una partida
+- ✅ Consola: por MQTT/Telegram (`/actualizar`), al arrancar, pulsación larga de BOOT y periódica (configurable, 0 = no)
+- ✅ Mandos: orden por ESP-NOW desde la consola → WiFi temporal → descarga → vuelta a ESP-NOW
+- ✅ Versión de cada placa en `/estado`; no se actualiza durante una partida
+- ✅ `servidor/preparar_version.py`: compila la versión N de las 3 placas para el servidor del PC
+- ⬜ Probarlo en las placas; adaptar al servidor de la universidad (ejemplo del Campus Virtual)
 - ⬜ Demo: cambiar el color del LED en la v2 y `/actualizar`
+
+**Se prueba sin placas** con `simulador_consola.py --fota 2` (solo Node-RED/Telegram).
 
 ## Etapa 10 — Soportes de los mandos 🟢 (diseño) / 🔴 (montaje final)
 📁 Carpeta y guía: [etapa10-soportes-de-los-mandos/GUIA.md](etapa10-soportes-de-los-mandos/GUIA.md)

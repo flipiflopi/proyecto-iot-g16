@@ -21,7 +21,7 @@ Esa pestaña habla con la principal por *link nodes* y lee el estado de la conso
 | `/iniciar` · `/parar` 🔒 | Como los botones del dashboard |
 | `/vibrar cazador triple` 🔒 | Vibra un mando: `corta`, `doble`, `larga`, `triple`, `suave`. Responde si llegó o si el mando no está conectado |
 | `/led pajaro rojo` 🔒 | LED de un mando: `verde`, `rojo`, `azul`, `amarillo`, `blanco`, `apagado`, `auto` |
-| `/actualizar` 🔒 | FOTA. De momento la consola responde que falta la etapa 9 |
+| `/actualizar` 🔒 | FOTA de las 3 placas ([etapa 9](../etapa09-fota/GUIA.md)): el bot cuenta cada paso |
 
 No deja empezar una partida si ya hay una en marcha, ni actualizar durante una partida.
 
@@ -61,4 +61,4 @@ Probado así el 9/12/2026: todos los comandos responden, `/partida` cambia la co
 
 ## Pendiente
 - [ ] Crear el bot y el canal reales; probar con la consola en placa (vibración/LED de verdad).
-- [ ] `/actualizar` y versión de cada mando en `/estado`, cuando esté la etapa 9.
+- [x] `/actualizar` y versión de cada placa en `/estado` (etapa 9).

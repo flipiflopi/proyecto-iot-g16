@@ -10,7 +10,14 @@
 // ============================================================================
 #pragma once
 
-#define VERSION_CONSOLA   "1.0.0"
+// Versión del firmware: un número entero. SUBIDLA (2, 3...) en cada versión nueva que
+// publiquéis en el servidor FOTA: la consola solo se actualiza si el servidor tiene una MAYOR.
+#ifndef FW_CONSOLA                    // (preparar_version.py la pasa con -DFW_CONSOLA=N)
+#define FW_CONSOLA        1
+#endif
+#define TXT_(x)           #x
+#define TXT(x)            TXT_(x)
+#define VERSION_CONSOLA   TXT(FW_CONSOLA)
 
 // ---------- Identidad y MQTT ----------
 #define GRUPO             "II16"              // prefijo obligatorio de los topics
@@ -45,6 +52,13 @@
 #define MANDO_VIRTUAL     1      // 1 = la página acepta ratón/teclado si no hay mando real (?virtual=1)
 #define USAR_NTP          1      // 1 = fecha real en los resultados (la WiFi tiene internet)
 #define ZONA_HORARIA      "CET-1CEST,M3.5.0,M10.5.0/3"
+
+// ---------- FOTA (etapa 9). La URL del servidor va en secrets.h (FOTA_URL) ----------
+#define FOTA_AL_ARRANCAR      1      // 1 = comprobar si hay versión nueva de la consola al encender
+#define FOTA_PERIODO_MIN      0      // comprobar cada N minutos (consola y mandos); 0 = nunca
+#define FOTA_PULSACION_MS     2000   // mantener BOOT este tiempo = actualizar todo
+#define FOTA_ESPERA_MANDO_MS  120000 // lo que se espera a que un mando vuelva con la versión nueva
+#define FOTA_HTTPS            0      // 1 = admite FOTA_URL "https://..." (TLS ocupa ~100 KB: puede que haga falta Partition Scheme "Minimal SPIFFS")
 
 // ---------- Mundo del juego (coordenadas lógicas; la página las escala) ----------
 #define ANCHO_MUNDO       900
