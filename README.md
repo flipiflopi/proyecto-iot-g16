@@ -19,8 +19,8 @@ El juego se ve en el navegador de cualquier PC o móvil de la misma WiFi.
 Todo en la misma WiFi de 2,4 GHz (hotspot del móvil o router propio). Detalle y motivos: [Plan/ARQUITECTURA.md](Plan/ARQUITECTURA.md).
 
 ## Estado (10/12/2026)
-Todo el software está hecho y probado **sin placas** (con una consola simulada en Python que habla el mismo contrato MQTT).
-Falta probarlo todo junto con las placas: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
+Todo el software está hecho y probado sin placas; el 10/12 se jugaron las primeras partidas con la consola real, guardadas en MongoDB.
+Sigue la integración con las placas: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
 
 | Etapa | Estado |
 |---|---|
@@ -30,11 +30,11 @@ Falta probarlo todo junto con las placas: **[hoja de pruebas de la etapa 11](Pla
 | 4 · [Firmware común](Plan/etapa04-firmware-comun/GUIA.md) | ✅ hecho dentro de la consola |
 | 5 · [Topics de cada placa](Plan/etapa05-base-pasarela/GUIA.md) | ✅ código · ⬜ prueba en placa |
 | 6 · [Juego y web en la consola](Plan/etapa06-juego-web/GUIA.md) ([reglas](Plan/etapa06-juego-web/REGLAS.md)) | ✅ código · ⬜ prueba con los mandos |
-| 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ probado con la consola simulada |
+| 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ probado con la consola real (10/12) |
 | 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ código · ⬜ bot y canal reales |
 | 9 · [FOTA](Plan/etapa09-fota/GUIA.md) | ✅ código · ⬜ prueba en placa |
 | 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ⬜ falta medir y diseñar |
-| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 hoja de pruebas lista |
+| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 1.ª sesión (10/12): consola real + cazador + Node-RED/MongoDB con `iot.ac.uma.es`, 2 partidas guardadas |
 | 12 · [Memoria y defensa](Plan/etapa12-memoria-y-defensa/GUIA.md) | 🟡 [memoria](Plan/etapa12-memoria-y-defensa/MEMORIA.md), [manual](Plan/etapa12-memoria-y-defensa/MANUAL-USUARIO.md) y presentación en borrador; faltan los datos con placas |
 
 Plan completo: [Plan/Plan.md](Plan/Plan.md) · Contrato MQTT y protocolo ESP-NOW: [Plan/CONTRATO-MQTT.md](Plan/CONTRATO-MQTT.md)

@@ -20,6 +20,6 @@ Imperceptible al jugar. Las pérdidas (~2 %) no importan para la posición (lleg
 10 ms), pero los eventos importantes (disparo, órdenes) se enviarán en **unicast con ACK**.
 
 ## Problemas encontrados
-- La red `infind` no conectó (errores `wifi:Set status to INIT`). Con el hotspot del móvil
+- La red `infind` no conectó en esta prueba (errores `wifi:Set status to INIT`). *(El 10/12/2026 la consola sí conectó a `infind`, ver la etapa 11.)* Con el hotspot del móvil
   (2,4 GHz, WPA2) sí. Se añadió diagnóstico de redes y potencia reducida (`WIFI_POWER_8_5dBm`).
 - eduroam no sirve para el ESP32.

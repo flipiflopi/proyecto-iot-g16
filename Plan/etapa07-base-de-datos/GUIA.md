@@ -54,6 +54,8 @@ Solo cambian los dos **nodos de configuración** (doble clic en cualquier nodo M
 - **MongoDB:** `iot.ac.uma.es`, 27017, base de datos `II16`, usuario y clave del grupo.
 Las claves se quedan en el `flows_cred.json` de cada uno: **no se suben al repositorio**.
 
+**Comprobado con la consola real (2026-12-10):** con el broker de `iot.ac.uma.es` (MongoDB en el Docker del PC servidor, base `II16_pruebas`), 2 partidas iniciadas desde el dashboard se guardaron completas, sin duplicados y confirmadas a la consola. Funcionó tanto en `infind` como en el hotspot del móvil. Detalle en la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md#resultados).
+
 ## Comprobado (2026-12-03)
 - 10 partidas de la consola simulada (`--auto`) + 1 desde el dashboard: todas guardadas y confirmadas (ack); la consola queda con 0 pendientes.
 - Puntos coherentes con REGLAS.md en todas (suma de impactos + bonus = puntos del cazador).
