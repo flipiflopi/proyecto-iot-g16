@@ -1,6 +1,6 @@
 # Etapa 11 — Integración y robustez
 
-> **Estado: lista para probar 🟡.** Todo lo de las etapas 5 a 9 está hecho y probado **sin placas** (con la consola simulada).
+> **Estado: en pruebas 🟡.** 10/12/2026: primera sesión con la consola real y el mando del cazador: partidas guardadas en MongoDB con el broker de la universidad ([resultados](#resultados)). Faltan el pájaro, E, F, G y H.
 > Esta guía es la **hoja de pruebas del día de las placas**: en orden, con lo que hay que ver en cada paso y dónde apuntarlo.
 > Lo que se apunte aquí va a la memoria (apartados 6.2 y 6.4 de [MEMORIA.md](../etapa12-memoria-y-defensa/MEMORIA.md)).
 
@@ -119,39 +119,85 @@ Seguid [«Probarlo en las placas» de la etapa 9](../etapa09-fota/GUIA.md#probar
 
 ---
 
-## Resultados (rellenar el día de la prueba)
+## Resultados
+
+### Sesión 1 · 10/12/2026 (laboratorio y después en casa) · PC servidor: Miguel
+Primera prueba con la **consola real** (`esp32c3-D9D878`) y el **mando del cazador** (MAC `58:CF:79:D6:FF:BC`) contra el servidor
+(Node-RED + MongoDB en Docker), con el **broker de la universidad** `iot.ac.uma.es:1883` (usuario `II16`).
+Datos sacados de MongoDB (`partidas` y `log_eventos`, base `II16_pruebas`). Horas en hora local.
+
+**Red**
+- **`infind` sí ha funcionado** con la consola (en la etapa 2 no conectaba): IP `10.10.10.24`, conectada al broker de la universidad a las 15:38.
+  PC servidor en `infind`: `10.10.10.28`.
+- Al acabar la clase se pasó al **hotspot del móvil** (`mercadona`) **manteniendo el broker de la universidad** por los datos del móvil:
+  consola `10.26.59.201`, PC servidor `10.26.59.182`. Node-RED se reconectó solo; en el PC no hubo que cambiar nada.
+  Las dos partidas se jugaron así.
+
+**Partidas** (iniciadas desde el dashboard «Partida», guardadas en MongoDB y en el ranking, con su `ack`)
+
+| Partida | Hora | Duración | Ganador | Cazador | Pájaro | Paquetes del cazador |
+|---|---|---|---|---|---|---|
+| `esp32c3-D9D878-0001` | 16:13 | 60 s, por tiempo | Pájaro | 0 puntos · 0 impactos / 3 disparos | 900 puntos · 3 vidas | 3064 recibidos, **0 perdidos** |
+| `esp32c3-D9D878-0002` | 16:22 | por muerte del pájaro | Cazador | 234 puntos · 3 impactos / 8 disparos | 482 puntos · 0 vidas | 2558 recibidos, **0 perdidos** |
+
+Las puntuaciones cuadran con las reglas: el pájaro que aguanta 60 s con 3 vidas suma 10 × 60 + 100 × 3 = 900, y el que muere en el s 48,2 suma 482.
+El **mando del pájaro no estaba conectado** en ninguna de las dos (0 paquetes, sin MAC).
+
+**Comprobación de la base de datos** (después de la sesión):
+- Las 2 partidas están **completas** (los 18 campos: jugadores, puntos, impactos con su segundo, disparos, precisión, recargas, vidas, ganador, motivo, config, mandos) y **sin duplicados**.
+- Cuadran con el log: 11 eventos `disparo` (3 + 8), 3 `impacto` (en los s 12,36, 14,26 y 48,16), 1 `recarga`, 2 `sin_balas`, 2 `fin` y 2 `partida_guardada` (las dos confirmadas a la consola).
+- Puntos del cazador en la 2.ª: 79 + 76 + 20 por los impactos + 59 de bonus = **234**, como guardó la consola. Precisión 3/8 = 38 %.
+- Los jugadores «Cazador» y «Pájaro» se dieron de alta solos: la consola usó los nombres de su flash porque no se envió una config desde el dashboard. La próxima vez, elegir los nombres y pulsar *Enviar a la consola* antes de *Iniciar*.
+- `II16_pruebas` también tiene las 25 partidas de las pruebas con el simulador, y salen en el ranking. Para la demo, mejor usar una base de datos limpia (cambiando el nombre en el nodo de MongoDB) o borrar las de prueba.
+
 | Dato | Valor | Notas |
 |---|---|---|
-| Fecha / quién | | |
-| IMU P: `WHO_AM_I`, offsets | | |
-| IMU P: deriva del yaw / asentamiento | °/min · s | |
-| Paquetes perdidos (cazador / pájaro) | % / % | JSON del resultado, campo `mandos` |
-| Ajustes que quedan bien (sensibilidad, velocidad, radio) | | Desde el dashboard |
-| Desvío de la mira tras 60 s | ° | |
-| Partidas seguidas sin fallos | /5 | |
-| Autonomía de los mandos | h | |
-| FOTA: tiempo por placa | s | |
+| Fecha / quién | 10/12/2026 · Miguel (PC servidor) | Consola y mando del cazador: compañeros |
+| IMU P: `WHO_AM_I`, offsets | ⬜ | Pendiente (mando del pájaro sin probar) |
+| IMU P: deriva del yaw / asentamiento | ⬜ | |
+| Paquetes perdidos (cazador / pájaro) | **0 %** / ⬜ | 3064 y 2558 paquetes del cazador sin ninguna pérdida |
+| Ajustes que quedan bien (sensibilidad, velocidad, radio) | ⬜ | |
+| Desvío de la mira tras 60 s | ⬜ | |
+| Partidas seguidas sin fallos | 2 | Las dos guardadas bien |
+| Autonomía de los mandos | ⬜ | |
+| FOTA: tiempo por placa | ⬜ | Ver H |
 | Uso de memoria (consola / mando) | 93 % / 77 % | Ya medido al compilar |
 
 | Prueba | ✅ / ❌ | Qué pasó |
 |---|---|---|
-| B Consola sola | | |
-| C Con los mandos | | |
-| D Node-RED / MongoDB | | |
-| E Topics de placa | | |
-| F Telegram | | |
-| G1 Mando apagado | | |
-| G2 Consola reiniciada | | |
-| G3 Broker caído | | |
-| G4 Pendiente + reinicio | | |
-| G5 WiFi caída | | |
-| G6 IMU desconectada | | |
-| G7 Varias pantallas | | |
-| G8 Otros grupos | | |
-| H FOTA | | |
+| B Consola sola | ✅ | Conecta a la WiFi (`infind` y hotspot) y al broker de la universidad |
+| C Con los mandos | 🟡 | Con el cazador: se empareja, juega y vibra; 0 paquetes perdidos. Falta el pájaro |
+| D Node-RED / MongoDB | ✅ | 2 partidas desde el dashboard → MongoDB → ranking, con `ack`. Log de eventos completo (conexión, fases, órdenes, mandos) |
+| E Topics de placa | ⬜ | Sin comprobar |
+| F Telegram | ⬜ | Lo prepara otro compañero |
+| G1 Mando apagado | 🟡 | El cazador se desconectó y volvió solo varias veces (eventos `mando_desconectado` / `mando_conectado`, 4-13 s) |
+| G2 Consola reiniciada | 🟡 | 7 arranques de la consola (subidas de código y cambio de red): Node-RED marca la desconexión (LWT) y la reconexión cada vez |
+| G3 Broker caído | ⬜ | Con el broker de la universidad no se puede parar: se probará parando Node-RED (ver abajo) |
+| G4 Pendiente + reinicio | ⬜ | |
+| G5 WiFi caída | 🟡 | Cambio de `infind` al hotspot: la consola se reconectó al broker y Node-RED también, sin tocar nada en el PC |
+| G6 IMU desconectada | ⬜ | |
+| G7 Varias pantallas | ⬜ | |
+| G8 Otros grupos | ⬜ | |
+| H FOTA | ❌ | La comprobación al arrancar da «no se pudo leer la versión del servidor» y **ninguna petición llegó al servidor del PC**: la `FOTA_URL` de la consola no apunta a él. Además falta preparar la v2 |
 
 **Problemas encontrados y soluciones** (para la memoria):
--
+- **IP del PC servidor:** `ipconfig` enseña varias IPv4. La buena es la del adaptador **Wi-Fi**; la `172.19.160.1` es la red virtual de WSL/Docker y desde el hotspot no se ve.
+- **Firewall de Windows:** al marcar la red como *privada* y cancelar el aviso de Python, Windows creó reglas que **bloqueaban** Python, y Docker solo tenía permiso en redes *públicas*.
+  Solución (PowerShell como administrador):
+  `Set-NetFirewallRule -DisplayName "python.exe" -Action Allow` y `Set-NetFirewallRule -DisplayName "com.docker.backend.exe" -Profile Private,Public`.
+- **Mensajes retenidos del simulador** (`esp32c3-SIM007`) en el Mosquitto local: habrían salido como placas fantasma. Se borraron publicando un mensaje vacío retenido en cada topic.
+- **Paso al broker de la universidad:** solo hubo que cambiar el nodo «Broker de la consola» de Node-RED (servidor `iot.ac.uma.es`, 1883, usuario `II16` y la contraseña en *Security*). La contraseña queda en las credenciales de Node-RED, no en el flujo.
+  Antes de hacer Deploy en el editor hay que recargar la página si el flujo se ha cambiado desde fuera.
+- **MQTT Explorer** no estaba instalado: `winget install --id thomasnordquist.MQTT-Explorer -e`. Conexión: `iot.ac.uma.es`, 1883, usuario `II16`, topic `II16/#`.
+- **FOTA:** pendiente. Poner en el `secrets.h` de la consola y de los mandos `FOTA_URL "http://<IP Wi-Fi del PC servidor>:8000/II16"` (la IP cambia con la red),
+  `python preparar_version.py 2` y comprobar que en la terminal del servidor aparecen los `GET /II16/...`.
+- **G3/G4 con el broker de la universidad:** no se puede parar el broker; se prueba lo mismo con `docker stop iot-docker-nodered-1` durante la partida y `docker start iot-docker-nodered-1` después
+  (la partida tiene que quedar pendiente en la flash de la consola y guardarse una sola vez al volver Node-RED).
+
+### Siguiente sesión
+- Mando del pájaro: calibrar la IMU P (bloque A) y jugar con los dos mandos (C).
+- Bloques E (topics de placa), F (Telegram), G y H (FOTA, con la `FOTA_URL` bien puesta).
+- 5 partidas seguidas, autonomía y vídeo de la demo (I).
 
 ## Terminada cuando
 Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G6).
