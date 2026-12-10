@@ -1,6 +1,7 @@
 # Etapa 11 — Integración y robustez
 
-> **Estado: lista para probar 🟡.** Todo lo de las etapas 5 a 9 está hecho y probado **sin placas** (con la consola simulada).
+> **Estado: en pruebas 🟠.** Primera sesión con placas el **10/12**: consola + cazador jugando, con Node-RED y Telegram (resultados abajo). Falta el pájaro (cuando esté soldado), G1-G4 y H.
+> Todo lo de las etapas 5 a 9 estaba hecho y probado **sin placas** (con la consola simulada).
 > Esta guía es la **hoja de pruebas del día de las placas**: en orden, con lo que hay que ver en cada paso y dónde apuntarlo.
 > Lo que se apunte aquí va a la memoria (apartados 6.2 y 6.4 de [MEMORIA.md](../etapa12-memoria-y-defensa/MEMORIA.md)).
 
@@ -122,36 +123,53 @@ Seguid [«Probarlo en las placas» de la etapa 9](../etapa09-fota/GUIA.md#probar
 ## Resultados (rellenar el día de la prueba)
 | Dato | Valor | Notas |
 |---|---|---|
-| Fecha / quién | | |
-| IMU P: `WHO_AM_I`, offsets | | |
-| IMU P: deriva del yaw / asentamiento | °/min · s | |
-| Paquetes perdidos (cazador / pájaro) | % / % | JSON del resultado, campo `mandos` |
-| Ajustes que quedan bien (sensibilidad, velocidad, radio) | | Desde el dashboard |
-| Desvío de la mira tras 60 s | ° | |
-| Partidas seguidas sin fallos | /5 | |
-| Autonomía de los mandos | h | |
-| FOTA: tiempo por placa | s | |
+### Sesión 1 — 10/12/2026 (laboratorio)
+Iván con las placas; Miguel con Node-RED, MongoDB y el dashboard en su PC; David con Telegram (lo suyo lo documentan ellos).
+Broker: el de la universidad (`iot.ac.uma.es`, usuario II16). WiFi: primero la del laboratorio (`infind`) y después, al cambiar de clase, el hotspot `mercadona`.
+
+| Dato | Valor | Notas |
+|---|---|---|
+| Fecha / quién | 10/12/2026 · Iván (placas) | Miguel: Node-RED/MongoDB · David: Telegram |
+| Placas | Consola = MAC `58:CF:79:D9:D8:78` (`esp32c3-D9D878`) · Cazador = `58:CF:79:D6:FF:BC` (`esp32c3-D6FFBC`) | Papeles cambiados, ver problema 1 |
+| IMU P: `WHO_AM_I`, offsets | `0x68` · `{ -1044, -5477, 2870, 17, -52, 18 }` **provisionales** | Se recalibra cuando esté todo soldado; por eso aún no se suben al repo |
+| IMU P: deriva del yaw / asentamiento | pendiente | Con la recalibración |
+| IMU C (cazador) | `0x68`, 100 lecturas/s, offsets de siempre | Funciona |
+| Paquetes perdidos (cazador / pájaro) | 0 % / — | ~251 confirmados cada 5 s (50 Hz) con la WiFi estable; solo se pierden cuando el hotspot cambia de canal (G5) |
+| Ajustes que quedan bien (sensibilidad, velocidad, radio) | por defecto (sensibilidad 8) | La mira se movía bien; sin ajustar todavía |
+| Desvío de la mira tras 60 s | — | Ver problema 9 (recarga) |
+| Partidas seguidas sin fallos | 1 /5 | Solo con el cazador |
+| Autonomía de los mandos | — | Con USB todo el rato |
+| FOTA: tiempo por placa | — | No probado: no había servidor FOTA (la consola avisa `no se pudo leer la version del servidor` y sigue) |
 | Uso de memoria (consola / mando) | 93 % / 77 % | Ya medido al compilar |
+| Primera compilación | ~10 min por sketch | El núcleo del ESP32 se compila entero la primera vez; las siguientes tardan mucho menos |
 
 | Prueba | ✅ / ❌ | Qué pasó |
 |---|---|---|
-| B Consola sola | | |
-| C Con los mandos | | |
-| D Node-RED / MongoDB | | |
-| E Topics de placa | | |
-| F Telegram | | |
+| B Consola sola | ✅ | Tras arreglar el reinicio en bucle (problema 3). Web en `http://<IP>/`, API `/api/estado` responde, MQTT conectado |
+| C Con los mandos | ✅ (solo cazador) | El cazador encuentra la consola sola (canal 11 y luego 10). La mira se mueve antes y durante la partida, recarga, recentrado con el gatillo 2 s. Pájaro pendiente |
+| D Node-RED / MongoDB | 🟡 | El dashboard de Miguel ve la consola y la orden **Iniciar** llega (`[MQTT] Orden: iniciar (dashboard)`). Resto: lo documenta Miguel |
+| E Topics de placa | 🟡 | La consola publica la `conexion` del cazador en su nombre; salía online/OFFLINE sin parar (problema 4, arreglado) |
+| F Telegram | 🟡 | Las consultas funcionan (probado por David, lo documenta él) |
 | G1 Mando apagado | | |
 | G2 Consola reiniciada | | |
 | G3 Broker caído | | |
 | G4 Pendiente + reinicio | | |
-| G5 WiFi caída | | |
-| G6 IMU desconectada | | |
-| G7 Varias pantallas | | |
+| G5 WiFi caída | ✅ (sin provocarla) | Pasó sola con el hotspot: `[WIFI] Conexión perdida` → `Reconectada (canal 10)` + MQTT OK. El cazador perdió la consola unos segundos («La base no responde»), la volvió a buscar y siguió solo |
+| G6 IMU desconectada | ⚠️ | Si se suelta **en marcha**, el mando sigue conectado pero con `IMU 0 lecturas/s` y la mira congelada; **no se recupera sin RESET**. Al arrancar con la IMU bien: `WHO_AM_I = 0x68` y vuelve a ir |
+| G7 Varias pantallas | ✅ | Dos navegadores a la vez (PC de Iván y de Miguel) |
 | G8 Otros grupos | | |
 | H FOTA | | |
 
 **Problemas encontrados y soluciones** (para la memoria):
--
+1. **El I2C de la placa del pájaro no funciona.** `WHO_AM_I = 0x00` y el escáner no encuentra nada en ningún pin, con dos IMUs y varios cables; las mismas IMUs dan `0x68` en otra placa. **Solución:** se cambian los papeles: esa placa hace de **consola** (no usa I2C) y la que era consola, con otra IMU, hace de pájaro. Ojo: esa IMU dio `0x68` de forma intermitente al principio (contacto flojo): soldar.
+2. **WiFi del laboratorio:** la clave de `infind` que teníamos era la del **usuario MQTT** del ejemplo de clase, no la de la WiFi; con ella la consola se quedaba en `wifi:Set status to INIT`. Con la clave buena conecta. Las claves solo van en `secrets.h` (no se sube).
+3. **La consola se reiniciaba en bucle** al arrancar: `assert failed: xQueueSemaphoreTake queue.c:1709 (( pxQueue ))`. `setup()` llama a `Web::fijarConfig()` antes de `Web::iniciar()`, que era quien creaba el cerrojo (mutex): se usaba sin existir. **Solución** (`Consola/web.cpp`): el cerrojo se crea al primer uso (`asegurarCerrojo()`), en cualquier orden.
+4. **El cazador salía online/OFFLINE sin parar** en el serie y en MQTT (y alguna vez «Cazador DESCONECTADO»), aunque llegaban todos los paquetes. La consola toma `ahora = millis()` al principio de la vuelta y el paquete de ESP-NOW puede llegar justo después: `tUltimo > ahora` y la resta sin signo `ahora - tUltimo` daba ~4.000 millones → «perdido». **Solución** (`Consola/mandos.cpp` y `nodos.cpp`): comparar con signo, `(int32_t)(ahora - t) < LIMITE`. Comprobado: tras subirlo sale `online` una sola vez.
+5. **Basura en el monitor serie** del mando: estaba a otra velocidad; va a **115200**.
+6. **Sketch pegado en un sketch nuevo → `config.h: No such file`.** Los sketches de varios ficheros se abren desde su carpeta del repo (Archivo → Abrir), no copiando el `.ino`.
+7. **El hotspot del móvil cambia de canal** (del 11 al 10) y corta un momento la WiFi: la consola se reconecta sola y los mandos la vuelven a buscar (unos segundos con la mira quieta). Con la WiFi del laboratorio no pasó. Mejor un router o el hotspot fijo en 2,4 GHz y el móvil quieto.
+8. **La IMU no se recupera si se suelta en marcha** (G6): el mando la prepara solo al arrancar. **Pendiente:** que el mando la vuelva a iniciar solo si pasa ~1 s sin lecturas.
+9. **Al recargar, la mira se descoloca.** La recarga pide apuntar al suelo (`pitch < -60°`, 1 s). Muy cerca de la vertical los ángulos de Euler se vuelven inestables (el yaw salta) y, al volver, la mira quedaba desviada a un lado; manteniendo el gatillo 2 s se recentra y vuelve a ir bien. **Pendiente:** bajar el ángulo de recarga (p. ej. -45°) y/o recentrar el yaw al terminar la recarga, y explicarlo en el manual de usuario.
 
 ## Terminada cuando
 Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G6).

@@ -136,8 +136,8 @@ namespace Mandos {
     if (id < 1 || id > 2) return;
     DatosMando &d = m[id];
     taskENTER_CRITICAL(&cerrojo);
-    bool real = d.tReal && ahora - d.tReal < MANDO_PERDIDO_MS;
-    bool virt = d.tVirtual && ahora - d.tVirtual < MANDO_PERDIDO_MS;
+    bool real = d.tReal && (int32_t)(ahora - d.tReal) < (int32_t)MANDO_PERDIDO_MS;
+    bool virt = d.tVirtual && (int32_t)(ahora - d.tVirtual) < (int32_t)MANDO_PERDIDO_MS;
     if (real) {
       e.yaw = d.ultimo.yaw; e.pitch = d.ultimo.pitch; e.roll = d.ultimo.roll;
       e.boton = (d.botonesAcum & 1) || (d.ultimo.botones & 1);
@@ -172,7 +172,7 @@ namespace Mandos {
     uint8_t mac[6];
     bool ok;
     taskENTER_CRITICAL(&cerrojo);
-    ok = m[id].macConocida && millis() - m[id].tReal < MANDO_PERDIDO_MS;
+    ok = m[id].macConocida && (int32_t)(millis() - m[id].tReal) < (int32_t)MANDO_PERDIDO_MS;
     memcpy(mac, m[id].mac, 6);
     taskEXIT_CRITICAL(&cerrojo);
     if (!ok) return false;
@@ -193,8 +193,8 @@ namespace Mandos {
     s.paquetes = d.paquetes;
     s.perdidos = d.perdidos;
     s.version = d.version;
-    bool real = d.tReal && ahora - d.tReal < MANDO_PERDIDO_MS;
-    bool virt = d.tVirtual && ahora - d.tVirtual < MANDO_PERDIDO_MS;
+    bool real = d.tReal && (int32_t)(ahora - d.tReal) < (int32_t)MANDO_PERDIDO_MS;
+    bool virt = d.tVirtual && (int32_t)(ahora - d.tVirtual) < (int32_t)MANDO_PERDIDO_MS;
     s.conectado = real || virt;
     s.virtual_ = !real && virt;
     uint8_t mac[6]; memcpy(mac, d.mac, 6);
@@ -223,7 +223,7 @@ namespace Mandos {
   bool conectadoReal(uint8_t id, uint32_t ahora) {
     if (id < 1 || id > 2) return false;
     taskENTER_CRITICAL(&cerrojo);
-    bool r = m[id].tReal && ahora - m[id].tReal < MANDO_PERDIDO_MS;
+    bool r = m[id].tReal && (int32_t)(ahora - m[id].tReal) < (int32_t)MANDO_PERDIDO_MS;
     taskEXIT_CRITICAL(&cerrojo);
     return r;
   }
