@@ -160,9 +160,10 @@ Ver la sección [Soportes de los mandos](#soportes-de-los-mandos) más abajo.
 
 ## Etapa 12 — Memoria y defensa 🟢 (casi todo)
 📁 Carpeta y guía: [etapa12-memoria-y-defensa/GUIA.md](etapa12-memoria-y-defensa/GUIA.md)
-- 🟡 Memoria: [borrador completo](etapa12-memoria-y-defensa/MEMORIA.md) (introducción, HW, SW, FreeRTOS, robustez, librerías, resultados, conclusiones). Faltan los resultados con placas y pasarla a PDF
+- 🟡 Memoria: [borrador completo](etapa12-memoria-y-defensa/MEMORIA.md) (introducción, HW, SW, FreeRTOS, robustez, librerías, resultados, conclusiones). Faltan los resultados con placas. PDF: `python generar_pdf.py`
 - ✅ **Manual de usuario**: [MANUAL-USUARIO.md](etapa12-memoria-y-defensa/MANUAL-USUARIO.md)
 - ✅ Lista de ficheros: [FICHEROS.md](etapa12-memoria-y-defensa/FICHEROS.md) (faltan los `.stl`)
+- 🟡 Presentación de la defensa con el guion en las notas (en Claude; ver la [guía](etapa12-memoria-y-defensa/GUIA.md))
 - ⬜ Vídeo de la demo (por si algo falla el día de la defensa) y ensayo 🔴
 
 ---

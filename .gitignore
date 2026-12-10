@@ -28,3 +28,5 @@ Thumbs.db
 
 # FOTA: versiones preparadas en el PC (se generan con preparar_version.py)
 Plan/etapa09-fota/servidor/II16/
+# Memoria en PDF (se genera con Plan/etapa12-memoria-y-defensa/generar_pdf.py)
+Plan/etapa12-memoria-y-defensa/Memoria_G16.*
