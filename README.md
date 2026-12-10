@@ -31,7 +31,7 @@ Sigue la integración con las placas: **[hoja de pruebas de la etapa 11](Plan/et
 | 5 · [Topics de cada placa](Plan/etapa05-base-pasarela/GUIA.md) | ✅ código · ⬜ prueba en placa |
 | 6 · [Juego y web en la consola](Plan/etapa06-juego-web/GUIA.md) ([reglas](Plan/etapa06-juego-web/REGLAS.md)) | ✅ código · ⬜ prueba con los mandos |
 | 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ probado con la consola real (10/12) |
-| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ código · ⬜ bot y canal reales |
+| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ bot [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) y canal [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16) · ⬜ prueba con las placas |
 | 9 · [FOTA](Plan/etapa09-fota/GUIA.md) | ✅ código · ⬜ prueba en placa |
 | 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ⬜ falta medir y diseñar |
 | 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 1.ª sesión (10/12): consola real + cazador + Node-RED/MongoDB con `iot.ac.uma.es`, 2 partidas guardadas |

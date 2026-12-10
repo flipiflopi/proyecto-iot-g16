@@ -1,6 +1,20 @@
 # Etapa 8 — Telegram
 
-> **Estado:** programado y probado con la consola simulada (sin token). Falta crear el bot y el canal reales y probarlo con la consola en placa.
+> **Estado:** bot y canal reales creados y funcionando (10/12/2026) en el Node-RED online de David. Falta probarlo con la consola en placa.
+
+## Montado el 10/12/2026
+| Qué | Dónde |
+|---|---|
+| Bot | [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) (el token solo está en las credenciales de ese Node-RED) |
+| Canal (público) | [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16), con el bot de administrador |
+| Node-RED | Instancia online de la asignatura de David (`nred31.iot-uma.es`), con `flujo_consola.json` importado y desplegado |
+| Broker / MongoDB | `iot.ac.uma.es`, usuario `II16`; base de datos `II16` |
+| Autorizados | 1 (David). Los demás: escribid `/id` al bot y pasadle el número para añadirlo en «⚙ Configuración de Telegram» |
+
+Comprobado: el bot contesta a `/ayuda` y `/estado` (consola fuera de línea, sin placas). Los nodos MQTT, MongoDB y Telegram, conectados.
+Al importarlo se cambiaron solo los nodos de configuración (broker y MongoDB a `iot.ac.uma.es`) y las páginas del dashboard se colgaron del `ui-base` que ya había en esa instancia.
+
+> ⚠️ El bot está **solo** en ese Node-RED. En los demás (p. ej. el Docker del PC de Miguel), dejad el token vacío. Y si hay dos Node-RED conectados al broker `II16` a la vez, cada partida se guarda en las dos bases de datos y la consola se puede controlar desde los dos dashboards: para la demo, decidid cuál es el oficial.
 
 Bot y canal de Telegram hechos en Node-RED. Están en la pestaña **«Consola II16 - Telegram»** del mismo flujo que la base de datos
 ([`../etapa07-base-de-datos/nodered/flujo_consola.json`](../etapa07-base-de-datos/nodered/flujo_consola.json)).
@@ -61,5 +75,6 @@ Probado así el 9/12/2026: todos los comandos responden, `/partida` cambia la co
 - La config que se cambia desde Telegram se guarda en MongoDB y aparece en el dashboard «Partida».
 
 ## Pendiente
-- [ ] Crear el bot y el canal reales; probar con la consola en placa (vibración/LED de verdad).
+- [x] Crear el bot y el canal reales (10/12/2026).
+- [ ] Probar con la consola en placa (vibración/LED de verdad): bloque F de la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md).
 - [x] `/actualizar` y versión de cada placa en `/estado` (etapa 9).

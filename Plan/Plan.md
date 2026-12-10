@@ -51,7 +51,7 @@ y la inyecta en el mismo sitio por el que llegarán los datos reales. Permite ha
 - ⬜ Invitar a los otros 2 integrantes (y al profesor si lo pide) como colaboradores
 - ⬜ Cada uno: clonar el repo, Arduino IDE con core ESP32 3.x, Node-RED en Docker
 - ⬜ Recoger las credenciales del grupo **II16** del Campus Virtual (MQTT y MongoDB) → van en `secrets.h`, **nunca** al repo
-- ⬜ Crear el **bot de Telegram** (@BotFather) y el **canal de difusión**
+- ✅ Crear el **bot de Telegram** (@BotFather) y el **canal de difusión**: `@cazador_pajaro_bot` y `@cazador_pajaro_ii16` (10/12)
 - ⬜ Enviar al profesor la propuesta final **por escrito** (correo) y guardar su respuesta
 - ⬜ Preguntar si la universidad tiene **impresora 3D** que podamos usar (ver etapa 10)
 
@@ -128,7 +128,8 @@ Un único firmware; el rol (BASE / CAZADOR / PÁJARO) se decide por configuraci�
 📁 Carpeta y guía: [etapa08-telegram/GUIA.md](etapa08-telegram/GUIA.md)
 - ✅ Bot: `/estado`, `/partida`, `/ranking`, `/ultimas`, `/iniciar`, `/parar`, `/vibrar`, `/led`, `/actualizar` (este responde que falta la etapa 9)
 - ✅ Canal: resultados de partidas, récords, consola conectada/desconectada, mando desconectado en partida
-- ⬜ Crear el bot y el canal de verdad (token) y probarlo con la consola real
+- ✅ Bot `@cazador_pajaro_bot` y canal `@cazador_pajaro_ii16` creados y funcionando en el Node-RED online (10/12)
+- ⬜ Probarlo con la consola real
 
 **Se prueba con** la consola simulada y los inject de la pestaña de Telegram, sin token ni placas.
 
