@@ -100,8 +100,8 @@ Node-RED añade al log sus propios eventos: `fase`, `consola_conectada`/`consola
 3. La consola lo borra de la flash al recibir el ack. Si no llega, **lo reenvía cada 5 s** (también tras reiniciarse).
 4. Si llega repetido (ack perdido), Node-RED no lo duplica ni lo modifica, pero vuelve a mandar el ack.
 
-## Topics obligatorios de cada placa (`II16/<CHIPID>/...`) ([nodos.cpp](etapa06-juego-web/Consola/nodos.cpp))
-Los del enunciado, como en la prueba 03, para **las 3 placas**. `<CHIPID>` = `esp32c3-XXXXXX` (últimos 3 bytes de la MAC).
+## Topics obligatorios de cada placa (`II16/<CHIPID>/...`)
+Código: [nodos.cpp](etapa06-juego-web/Consola/nodos.cpp). Los del enunciado, como en la prueba 03, para **las 3 placas**. `<CHIPID>` = `esp32c3-XXXXXX` (últimos 3 bytes de la MAC).
 Los mandos no tienen MQTT (solo ESP-NOW), así que **la consola publica en su nombre** (`"via"` = la consola).
 
 | Topic | Sentido | Retenido | Contenido |
