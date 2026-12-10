@@ -61,7 +61,7 @@ namespace {
       d["online"] = onlinePub[i];
       d["version"] = m.version;
       d["RSSI"] = m.rssi;                 // del último paquete ESP-NOW
-      d["visto_hace_ms"] = m.tUltimo ? ahora - m.tUltimo : -1;
+      d["visto_hace_ms"] = m.tUltimo ? max((int32_t)(ahora - m.tUltimo), (int32_t)0) : -1;   // el paquete puede ser posterior a "ahora"
       d["paquetes"] = m.paquetes;
       d["perdidos"] = m.perdidos;
       d["yaw"] = roundf(m.yaw * 10) / 10;
@@ -159,7 +159,9 @@ namespace Nodos {
       if (!Mandos::info(i, m)) continue;  // nunca visto
       char chip[24];
       chipId(m.mac, chip);
-      bool online = m.tUltimo && ahora - m.tUltimo < NODO_PERDIDO_MS;
+      // Con signo: si llega un paquete DESPUÉS de tomar "ahora", tUltimo > ahora y la resta sin
+      // signo daba ~4.000 millones -> OFFLINE falso (el cazador parpadeaba online/OFFLINE sin parar)
+      bool online = m.tUltimo && (int32_t)(ahora - m.tUltimo) < (int32_t)NODO_PERDIDO_MS;
       if (strcmp(chip, idPub[i]) != 0) {  // otra placa hace ahora de este mando
         if (idPub[i][0]) publicarConexionMando(i, idPub[i], false);
         strlcpy(idPub[i], chip, sizeof(idPub[i]));

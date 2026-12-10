@@ -194,10 +194,39 @@ El **mando del pájaro no estaba conectado** en ninguna de las dos (0 paquetes, 
 - **G3/G4 con el broker de la universidad:** no se puede parar el broker; se prueba lo mismo con `docker stop iot-docker-nodered-1` durante la partida y `docker start iot-docker-nodered-1` después
   (la partida tiene que quedar pendiente en la flash de la consola y guardarse una sola vez al volver Node-RED).
 
+#### Lo de las placas (Iván)
+Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
+
+| Dato / prueba | Valor | Notas |
+|---|---|---|
+| Placas | Consola = `58:CF:79:D9:D8:78` (`esp32c3-D9D878`) · Cazador = `58:CF:79:D6:FF:BC` (`esp32c3-D6FFBC`) | Papeles cambiados, ver problema 1 |
+| IMU C (cazador) | `WHO_AM_I = 0x68`, **100 lecturas/s**, offsets de siempre | Calibra el giro, se recentra solo a los 10 s |
+| IMU P (pájaro) | `0x68` · `{ -1044, -5477, 2870, 17, -52, 18 }` **provisionales** | Se recalibra cuando esté todo soldado; por eso aún **no están en el repo** |
+| Envío del cazador | ~251 confirmados cada 5 s (50 Hz), **0 sin ACK** | Solo hubo pérdidas cuando el hotspot cambió de canal (G5) |
+| Primera compilación | ~10 min por sketch | El núcleo del ESP32 se compila entero la primera vez; las siguientes, mucho menos |
+| C · mira, recarga, recentrado | ✅ / ⚠️ | La mira se mueve bien antes y durante la partida; la recarga funciona pero descoloca la mira (problema 9); gatillo 2 s = recentrado ✅ |
+| E · `conexion` del cazador | ✅ (tras arreglo) | Salía online/OFFLINE sin parar (problema 4); con el arreglo, `online` una sola vez |
+| F · Telegram | ✅ | Las consultas funcionan (lo probó David, lo documenta él) |
+| G5 · WiFi caída (sola, con el hotspot) | ✅ | `[WIFI] Conexión perdida` → `Reconectada (canal 10)` + MQTT OK. El cazador perdió la consola unos segundos («La base no responde»), la buscó y siguió solo |
+| G6 · IMU suelta **en marcha** | ⚠️ | El mando sigue conectado pero con `IMU 0 lecturas/s` y la mira congelada; **no se recupera sin RESET**. Al arrancar con la IMU bien vuelve a ir |
+| G7 · Varias pantallas | ✅ | Dos navegadores a la vez (PC de Iván y de Miguel) |
+
+**Problemas de las placas y soluciones:**
+1. **El I2C de la placa del pájaro no funciona.** `WHO_AM_I = 0x00` y el escáner no encuentra nada en ningún pin, con dos IMUs y varios cables; las mismas IMUs dan `0x68` en otra placa. **Solución:** se cambian los papeles: esa placa hace de **consola** (no usa I2C) y la que era consola, con otra IMU, hace de pájaro. Esa IMU dio `0x68` de forma intermitente al principio (contacto flojo): soldar.
+2. **Clave de `infind`:** la que teníamos era la del **usuario MQTT** del ejemplo de clase, no la de la WiFi; con ella la consola se quedaba en `wifi:Set status to INIT`. Con la buena conecta. Las claves solo van en `secrets.h` (no se sube).
+3. **La consola se reiniciaba en bucle** al arrancar: `assert failed: xQueueSemaphoreTake queue.c:1709 (( pxQueue ))`. `setup()` llama a `Web::fijarConfig()` antes de `Web::iniciar()`, que era quien creaba el cerrojo (mutex): se usaba sin existir. **Solución** (`Consola/web.cpp`): el cerrojo se crea al primer uso (`asegurarCerrojo()`).
+4. **El cazador salía online/OFFLINE sin parar** en el serie y en MQTT (y alguna vez «Cazador DESCONECTADO», parte de los `mando_desconectado` de G1), aunque llegaban todos los paquetes. La consola toma `ahora = millis()` al principio de la vuelta y el paquete ESP-NOW puede llegar justo después: `tUltimo > ahora` y la resta sin signo `ahora - tUltimo` daba ~4.000 millones → «perdido». **Solución** (`Consola/mandos.cpp` y `nodos.cpp`): comparar con signo, `(int32_t)(ahora - t) < LIMITE`. Comprobado en la placa.
+5. **Basura en el monitor serie** del mando: estaba a otra velocidad; va a **115200**.
+6. **`config.h: No such file`** al pegar el código en un sketch nuevo: los sketches de varios ficheros se abren desde su carpeta del repo (Archivo → Abrir).
+7. **El hotspot del móvil cambia de canal** (del 11 al 10) y corta un momento la WiFi; consola y mando se recuperan solos en unos segundos. Mejor un router, o el hotspot fijo en 2,4 GHz y el móvil quieto.
+8. **La IMU no se recupera si se suelta en marcha** (G6): el mando solo la prepara al arrancar. Pendiente: que la vuelva a iniciar sola si pasa ~1 s sin lecturas.
+9. **Al recargar, la mira se descoloca.** La recarga pide apuntar al suelo (`pitch < -60°`, 1 s). Cerca de la vertical los ángulos de Euler se vuelven inestables (el yaw salta) y, al volver, la mira quedaba desviada a un lado; manteniendo el gatillo 2 s se recentra. Pendiente: bajar el ángulo de recarga (p. ej. -45°) y/o recentrar el yaw al terminar la recarga, y explicarlo en el manual de usuario.
+
 ### Siguiente sesión
 - Mando del pájaro: calibrar la IMU P (bloque A) y jugar con los dos mandos (C).
 - Bloques E (topics de placa), F (Telegram), G y H (FOTA, con la `FOTA_URL` bien puesta).
 - 5 partidas seguidas, autonomía y vídeo de la demo (I).
+- Placas: recuperación automática de la IMU (problema 8) y recarga sin descolocar la mira (problema 9).
 
 ## Terminada cuando
 Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G6).

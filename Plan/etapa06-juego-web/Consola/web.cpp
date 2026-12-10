@@ -9,7 +9,7 @@ namespace {
   AsyncWebServer servidor(80);
   AsyncWebSocket ws("/ws");
   volatile bool infoPedida = false;
-  SemaphoreHandle_t cerrojo;
+  SemaphoreHandle_t cerrojo = nullptr;
   String estadoJson = "{}", configJson = "{}";
 
   // Mando virtual: "v,<id>,<yaw>,<pitch>,<roll>,<boton>"
@@ -38,7 +38,14 @@ namespace {
     }
   }
 
+  // El cerrojo se crea al primer uso: setup() llama a fijarConfig() ANTES de Web::iniciar()
+  // y con el cerrojo aún sin crear la consola se reiniciaba (assert en xQueueSemaphoreTake).
+  void asegurarCerrojo() {
+    if (!cerrojo) cerrojo = xSemaphoreCreateMutex();
+  }
+
   String leer(const String &s) {
+    asegurarCerrojo();
     xSemaphoreTake(cerrojo, portMAX_DELAY);
     String copia = s;
     xSemaphoreGive(cerrojo);
@@ -48,7 +55,7 @@ namespace {
 
 namespace Web {
   void iniciar() {
-    cerrojo = xSemaphoreCreateMutex();
+    asegurarCerrojo();
     ws.onEvent(alEvento);
     servidor.addHandler(&ws);
     servidor.on("/", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "text/html; charset=utf-8", PAGINA); });
@@ -81,11 +88,13 @@ namespace Web {
   void limpiar() { ws.cleanupClients(); }
 
   void fijarEstado(const String &json) {
+    asegurarCerrojo();
     xSemaphoreTake(cerrojo, portMAX_DELAY);
     estadoJson = json;
     xSemaphoreGive(cerrojo);
   }
   void fijarConfig(const String &json) {
+    asegurarCerrojo();
     xSemaphoreTake(cerrojo, portMAX_DELAY);
     configJson = json;
     xSemaphoreGive(cerrojo);
