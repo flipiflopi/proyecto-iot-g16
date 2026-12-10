@@ -151,11 +151,12 @@ Ver la sección [Soportes de los mandos](#soportes-de-los-mandos) más abajo.
 - ⬜ Diseñar (Tinkercad / Fusion 360) o recortar los soportes
 - ⬜ Montar y cablear; comprobar acceso al USB, al botón y que el LED se ve
 
-## Etapa 11 — Integración y robustez 🔴
-📁 Carpeta y guía: [etapa11-integracion-y-robustez/GUIA.md](etapa11-integracion-y-robustez/GUIA.md)
-- ⬜ Cambiar `SENSOR_SIMULADO` → `SENSOR_REAL` y probar el sistema completo
-- ⬜ Pruebas de fallo: mando apagado, WiFi caída, broker caído, sensor desconectado
-- ⬜ Prueba completa de una partida de principio a fin, varias veces
+## Etapa 11 — Integración y robustez 🟡 (hoja de pruebas lista)
+📁 Carpeta y guía: [etapa11-integracion-y-robustez/GUIA.md](etapa11-integracion-y-robustez/GUIA.md): **hoja de pruebas del día de las placas**, en orden (bloques A-I) y con tabla de resultados
+- ⬜ IMU del pájaro calibrada y sistema completo con los sensores reales (bloques A-D)
+- ⬜ Topics de placa, Telegram y FOTA con las placas (bloques E, F, H)
+- ⬜ Pruebas de fallo G1-G8: mando apagado, consola reiniciada, broker caído, pendiente + reinicio, WiFi caída, IMU desconectada…
+- ⬜ 5 partidas seguidas, autonomía y vídeo de la demo (bloque I)
 
 ## Etapa 12 — Memoria y defensa 🟢 (casi todo)
 📁 Carpeta y guía: [etapa12-memoria-y-defensa/GUIA.md](etapa12-memoria-y-defensa/GUIA.md)
