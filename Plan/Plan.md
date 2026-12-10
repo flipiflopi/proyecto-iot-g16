@@ -159,10 +159,9 @@ Ver la sección [Soportes de los mandos](#soportes-de-los-mandos) más abajo.
 
 ## Etapa 12 — Memoria y defensa 🟢 (casi todo)
 📁 Carpeta y guía: [etapa12-memoria-y-defensa/GUIA.md](etapa12-memoria-y-defensa/GUIA.md)
-- ⬜ Memoria PDF: introducción, HW (pines), SW (diagramas, FreeRTOS, robustez, librerías),
-  resultados (incluida la prueba de latencia), conclusiones → se puede ir escribiendo desde ya
-- ⬜ **Manual de usuario**
-- ⬜ Lista de ficheros: `.ino`, flujos Node-RED `.json`, diseños 3D (`.stl`) si se hacen
+- 🟡 Memoria: [borrador completo](etapa12-memoria-y-defensa/MEMORIA.md) (introducción, HW, SW, FreeRTOS, robustez, librerías, resultados, conclusiones). Faltan los resultados con placas y pasarla a PDF
+- ✅ **Manual de usuario**: [MANUAL-USUARIO.md](etapa12-memoria-y-defensa/MANUAL-USUARIO.md)
+- ✅ Lista de ficheros: [FICHEROS.md](etapa12-memoria-y-defensa/FICHEROS.md) (faltan los `.stl`)
 - ⬜ Vídeo de la demo (por si algo falla el día de la defensa) y ensayo 🔴
 
 ---
