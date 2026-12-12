@@ -400,6 +400,10 @@ EstadoFota actualizarFirmware() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(200);
   if (WiFi.status() != WL_CONNECTED) { Serial.println("[FOTA] La WiFi no conecta"); WiFi.disconnect(); return FOTA_FALLO; }
+  // Ya conectados, subimos la potencia: a 8,5 dBm el router no oye bien al mando y la
+  // descarga no llega (igual que le pasaba a la consola). Si la placa se reinicia, probad 11 dBm.
+  WiFi.setTxPower(WIFI_POWER_15dBm);
+  Serial.printf("[FOTA] WiFi OK, IP %s, RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
 
   bool https = strncmp(FOTA_URL, "https", 5) == 0;
   WiFiClient normal;
