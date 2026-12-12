@@ -5,7 +5,7 @@ El juego se ve en el navegador de cualquier PC o móvil de la misma WiFi.
 
 | Nodo | Función |
 |---|---|
-| **Consola (base / pasarela)** | **Ejecuta el juego** (reglas, impactos, puntos, vibración), **sirve la página web** (WebSocket 50 Hz), hace de pasarela ESP-NOW ↔ MQTT, publica los topics de las 3 placas, guarda las partidas en flash hasta que llegan a MongoDB y actualiza las placas por FOTA; LED RGB con el estado de la partida |
+| **Consola (base / pasarela)** | **Ejecuta el juego** (reglas, impactos, puntos, vibración), **sirve la página web** (WebSocket 25 Hz), hace de pasarela ESP-NOW ↔ MQTT, publica los topics de las 3 placas, guarda las partidas en flash hasta que llegan a MongoDB y actualiza las placas por FOTA; LED RGB con el estado de la partida |
 | **Cazador** | Apunta con la mano (IMU MPU6050 con DMP) y dispara con un microinterruptor; vibración |
 | **Pájaro** | Pilota el objetivo inclinando la mano (IMU MPU6050) y tiene un turbo; vibración |
 
@@ -18,23 +18,23 @@ El juego se ve en el navegador de cualquier PC o móvil de la misma WiFi.
 ```
 Todo en la misma WiFi de 2,4 GHz (hotspot del móvil o router propio). Detalle y motivos: [Plan/ARQUITECTURA.md](Plan/ARQUITECTURA.md).
 
-## Estado (10/12/2026)
-Todo el software está hecho y probado sin placas; el 10/12 se jugaron las primeras partidas con la consola real, guardadas en MongoDB.
-Sigue la integración con las placas: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
+## Estado (12/12/2026)
+Todo el software está hecho. El 12/12 se probó en casa con **las 3 placas reales**: partidas completas con cazador y pájaro (0 paquetes perdidos), vibraciones, guardado en MongoDB y **FOTA de las 3 placas por WiFi**.
+Falta: Telegram con las placas, las pruebas de robustez y la defensa: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
 
 | Etapa | Estado |
 |---|---|
 | 1 · [Organización y compras](Plan/etapa01-organizacion-y-compras/COMPRAS.md) | ✅ |
 | 2 · [Validación de tecnologías](Plan/etapa02-validacion-de-tecnologias/GUIA.md) | ✅ 9 pruebas superadas (latencia ESP-NOW ~2-4 ms) |
-| 3 · [Puntería con IMU](Plan/etapa03-punteria-con-imu/GUIA.md) | 🟡 IMU del cazador calibrada; falta la del pájaro |
+| 3 · [Puntería con IMU](Plan/etapa03-punteria-con-imu/GUIA.md) | ✅ código · ✅ probado en placa (cazador y pájaro, 12/12) |
 | 4 · [Firmware común](Plan/etapa04-firmware-comun/GUIA.md) | ✅ hecho dentro de la consola |
-| 5 · [Topics de cada placa](Plan/etapa05-base-pasarela/GUIA.md) | ✅ código · ⬜ prueba en placa |
-| 6 · [Juego y web en la consola](Plan/etapa06-juego-web/GUIA.md) ([reglas](Plan/etapa06-juego-web/REGLAS.md)) | ✅ código · ⬜ prueba con los mandos |
-| 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ probado con la consola real (10/12) |
-| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ bot [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) y canal [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16) · ⬜ prueba con las placas |
-| 9 · [FOTA](Plan/etapa09-fota/GUIA.md) | ✅ código · ⬜ prueba en placa |
-| 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ⬜ falta medir y diseñar |
-| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 1.ª sesión (10/12): consola real + cazador + Node-RED/MongoDB con `iot.ac.uma.es`, 2 partidas guardadas |
+| 5 · [Topics de cada placa](Plan/etapa05-base-pasarela/GUIA.md) | ✅ código · ✅ probado en placa (estado y online/offline de las 3 placas, 12/12) |
+| 6 · [Juego y web en la consola](Plan/etapa06-juego-web/GUIA.md) ([reglas](Plan/etapa06-juego-web/REGLAS.md)) | ✅ código · ✅ probado con los dos mandos (partidas completas y vibraciones, 12/12) |
+| 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ código · ✅ probado con la consola real (partidas guardadas el 10/12 y el 12/12) |
+| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ bot [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) y canal [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16) · ⬜ prueba con las placas (falta el token en el Node-RED de prueba) |
+| 9 · [FOTA](Plan/etapa09-fota/GUIA.md) | ✅ código · ✅ probado en placa (consola v2→v3 y mandos v1→v3; error controlado sin servidor, 12/12) |
+| 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ✅ diseño 3D (OpenSCAD + STL) · ⬜ imprimir y montar |
+| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 10/12: consola + cazador + Node-RED/MongoDB · 12/12: las 3 placas, vibraciones y FOTA · ⬜ robustez y Telegram |
 | 12 · [Memoria y defensa](Plan/etapa12-memoria-y-defensa/GUIA.md) | 🟡 [memoria](Plan/etapa12-memoria-y-defensa/MEMORIA.md), [manual](Plan/etapa12-memoria-y-defensa/MANUAL-USUARIO.md) y presentación en borrador; faltan los datos con placas |
 
 Plan completo: [Plan/Plan.md](Plan/Plan.md) · Contrato MQTT y protocolo ESP-NOW: [Plan/CONTRATO-MQTT.md](Plan/CONTRATO-MQTT.md)
