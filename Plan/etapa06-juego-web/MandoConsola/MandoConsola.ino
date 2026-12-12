@@ -33,7 +33,7 @@
       lo demás funciona igual.
 
   Monitor serie a 115200: z = recentrar, g = recalibrar giroscopio, b = buscar base,
-  u = comprobar actualización ahora.
+  u = comprobar actualización ahora, v = vibración de prueba.
   Librería: "MPU6050" de Electronic Cats.
   ============================================================================
 */
@@ -58,7 +58,7 @@
 
 // ---------------- CONFIGURACIÓN ----------------
 #ifndef ID_MANDO            // (preparar_version.py los pasa con -DID_MANDO=N -DFW_MANDO=N)
-#define ID_MANDO 2          // 1 = cazador, 2 = pájaro (cambiadlo en la segunda placa)
+#define ID_MANDO 1          // 1 = cazador, 2 = pájaro (cambiadlo en la segunda placa)
 #endif
 #define SENSOR_SIMULADO 0   // 1 = sin IMU (orientación falsa, como la prueba 09)
 #ifndef FW_MANDO
@@ -153,28 +153,53 @@ void ledRojo()     { led(BRILLO_LED, 0, 0); }
 void ledMagenta()  { led(BRILLO_LED, 0, BRILLO_LED); }   // sin IMU
 
 // ---------- Vibración (tarea + cola, como la prueba 03) ----------
-struct Paso { uint8_t intensidad; uint16_t ms; };
-const Paso P_CORTA[] = { {255, 80}, {0, 0} };
-const Paso P_DOBLE[] = { {255, 60}, {1, 80}, {255, 60}, {0, 0} };
-const Paso P_LARGA[] = { {255, 400}, {0, 0} };
-const Paso P_TRIPLE[] = { {255, 120}, {1, 100}, {255, 120}, {1, 100}, {255, 120}, {0, 0} };
-const Paso P_SUAVE[] = { {120, 60}, {0, 0} };
+// Intensidad = ciclo de trabajo del PWM en GPIO5 (ledc, 20 kHz para que no pite, 8 bits):
+// 255 = motor a tope (toda la tensión del VCC del módulo), 128 = la mitad de media, 0 = parado.
+// El motor (ERM) no arranca por debajo de ~INTENSIDAD_MIN y tarda ~50 ms en coger vueltas:
+// por eso los pulsos duran >= 120 ms y los suaves empiezan con un golpe a tope (ARRANQUE_MS).
+const uint8_t  INTENSIDAD_MIN = 150;   // por debajo de esto el motor ni se mueve
+const uint16_t ARRANQUE_MS    = 40;    // golpe a 255 al arrancar un paso flojo
+struct Paso { uint8_t intensidad; uint16_t ms; };   // intensidad 0 = pausa; ms 0 = fin del patrón
+const Paso P_CORTA[]  = { {255, 150}, {0, 0} };
+const Paso P_DOBLE[]  = { {255, 120}, {0, 120}, {255, 120}, {0, 0} };
+const Paso P_LARGA[]  = { {255, 500}, {0, 0} };
+const Paso P_TRIPLE[] = { {255, 150}, {0, 120}, {255, 150}, {0, 120}, {255, 150}, {0, 0} };
+const Paso P_SUAVE[]  = { {170, 150}, {0, 0} };
 const Paso *PATRONES[] = { nullptr, P_CORTA, P_DOBLE, P_LARGA, P_TRIPLE, P_SUAVE };   // índices = PatronVibracion
+// Una vibración nueva solo corta la actual si es igual o más importante
+// (antes el aviso suave de "te apuntan", que llega cada segundo, cortaba la larga del impacto).
+const uint8_t PRIORIDAD[] = { 0, 2, 2, 3, 3, 1 };
 QueueHandle_t colaVibracion;
 
 void tareaVibracion(void *) {
-  uint8_t id;
+  uint8_t id, nuevo;
   while (true) {
     if (xQueueReceive(colaVibracion, &id, portMAX_DELAY) != pdTRUE) continue;
-    bool interrumpido;
+    bool otra;
     do {
-      interrumpido = false;
-      for (const Paso *p = PATRONES[id]; p->ms != 0; p++) {
-        ledcWrite(PIN_MOTOR, p->intensidad > 1 ? p->intensidad : 0);
-        if (xQueueReceive(colaVibracion, &id, pdMS_TO_TICKS(p->ms)) == pdTRUE) { interrumpido = true; break; }
+      otra = false;
+      uint8_t anterior = 0;
+      for (const Paso *p = PATRONES[id]; p->ms != 0 && !otra; p++) {
+        uint8_t v = p->intensidad;
+        if (v > 0 && v < INTENSIDAD_MIN) v = INTENSIDAD_MIN;
+        uint32_t fin = millis() + p->ms;
+        if (v > 0 && v < 255 && anterior == 0) {      // arrancar a tope y luego bajar
+          ledcWrite(PIN_MOTOR, 255);
+          vTaskDelay(pdMS_TO_TICKS(ARRANQUE_MS));
+        }
+        ledcWrite(PIN_MOTOR, v);
+        anterior = v;
+        int32_t queda;
+        while (!otra && (queda = (int32_t)(fin - millis())) > 0) {
+          if (xQueueReceive(colaVibracion, &nuevo, pdMS_TO_TICKS(queda)) == pdTRUE &&
+              nuevo >= 1 && nuevo <= VIB_SUAVE && PRIORIDAD[nuevo] >= PRIORIDAD[id]) {
+            id = nuevo;
+            otra = true;
+          }
+        }
       }
       ledcWrite(PIN_MOTOR, 0);
-    } while (interrumpido);
+    } while (otra);
   }
 }
 void vibrar(uint8_t patron) {
@@ -503,6 +528,7 @@ void loop() {
     if (c == 'b') { buscarBase(); enviarVersion(); siguiente = millis(); }
     else if (c == 'u') fotaPedida = true;
     else if (c == 'z') recentrar("serie");
+    else if (c == 'v') { vibrar(VIB_LARGA); Serial.println("Vibración de prueba (v)"); }
     else if (c == 'g') {
 #if !SENSOR_SIMULADO
       if (imuOk) calibrarGiro();
