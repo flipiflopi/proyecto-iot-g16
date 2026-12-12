@@ -222,7 +222,8 @@ void tareaJuego(void *) {
              f.fase, f.restante_s, f.cx, f.cy, f.px, f.py, f.inclinacion, f.vidas, f.balas,
              f.puntos_cazador, f.puntos_pajaro, f.invulnerable, f.turbo, f.turbo_listo, f.recarga, f.disparos,
              caz.conectado, paj.conectado);
-    Web::enviar(buf);
+    static uint8_t nWeb = 0;
+    if (++nWeb >= WEB_CADA_N) { nWeb = 0; Web::enviar(buf); }   // los eventos (disparo, impacto...) van aparte y no se saltan
 
     taskENTER_CRITICAL(&cerrojoFoto);
     fotoCompartida = f;

@@ -64,6 +64,7 @@ namespace Red {
       Serial.print(".");
       if (millis() - t0 > esperaMaxMs) { Serial.println(" NO conecta"); return false; }
     }
+    WiFi.setTxPower(TX_POTENCIA_CONECTADO);  // ya conectada: más potencia para que el router la oiga bien
     Serial.printf(" OK. IP %s, canal %u, RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.RSSI());
     return true;
   }

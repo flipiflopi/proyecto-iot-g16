@@ -172,7 +172,7 @@ function dibujar() {
   const t = performance.now();
   ctx.setTransform(escala * devicePixelRatio, 0, 0, escala * devicePixelRatio, 0, 0);
   fondo(t);
-  const viejo = !f || t - ultimoFrame > 1000;
+  const viejo = !f || t - ultimoFrame > 2500;
   if (f) {
     pajaro(f.px, f.py, f.i, t, f.inv, f.tu);
     if (f.f !== 0 || f.m1) mira(f.cx, f.cy, info.radio_impacto_px || 40, f.re);

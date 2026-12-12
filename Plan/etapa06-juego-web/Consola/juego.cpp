@@ -169,13 +169,22 @@ void Juego::actualizar(uint32_t ahora, const EntradaMando &caz, const EntradaMan
   tUltimoTick = ahora;
 
   // Punto de mira: yaw -> x, pitch -> y (siempre, para poder apuntar antes de empezar)
-  cx = entre(ANCHO_MUNDO / 2 + caz.yaw * cfg.sensibilidad_px_grado, 0, ANCHO_MUNDO);
-  cy = entre(ALTO_MUNDO / 2 - caz.pitch * cfg.sensibilidad_px_grado, 0, ALTO_MUNDO);
+  // Con el mando casi vertical hacia el suelo (recarga) el yaw se vuelve inestable: la mira se queda
+  // donde estaba y al subir el mando vuelve a seguir el yaw real (sin saltos acumulados).
+  if (caz.pitch >= MIRA_CONGELA_PITCH) {
+    cx = entre(ANCHO_MUNDO / 2 + caz.yaw * cfg.sensibilidad_px_grado, 0, ANCHO_MUNDO);
+    cy = entre(ALTO_MUNDO / 2 - caz.pitch * cfg.sensibilidad_px_grado, 0, ALTO_MUNDO);
+  }
 
   bool flancoCaz = caz.boton && !botonCazAnt;
   bool flancoPaj = paj.boton && !botonPajAnt;
   botonCazAnt = caz.boton;
   botonPajAnt = paj.boton;
+
+  // El pájaro se ha recentrado (flanco de subida del bit 4): su sprite salta al centro de la pantalla.
+  // El movimiento es posicional (sin velocidad ni inercia), así que basta con fijar px/py.
+  if (paj.recentrado && !recentradoPajAnt) { px = ANCHO_MUNDO / 2; py = ALTO_MUNDO / 2; }
+  recentradoPajAnt = paj.recentrado;
 
   if (faseAct == FASE_CUENTA_ATRAS) {
     int8_t quedan = (int8_t)((CUENTA_ATRAS_MS - (ahora - tCuenta) + 999) / 1000);
@@ -206,7 +215,7 @@ void Juego::actualizar(uint32_t ahora, const EntradaMando &caz, const EntradaMan
   moverPajaro(paj, dt, ahora);
 
   // Cazador: recarga apuntando al suelo
-  if (caz.pitch < -60 && balas < cfg.balas_cargador) {
+  if (caz.pitch < RECARGA_PITCH_GRADOS && balas < cfg.balas_cargador) {
     if (!recargando) { recargando = true; tInicioRecarga = ahora; }
     else if (ahora - tInicioRecarga >= (uint32_t)(cfg.recarga_s * 1000)) {
       balas = cfg.balas_cargador;
