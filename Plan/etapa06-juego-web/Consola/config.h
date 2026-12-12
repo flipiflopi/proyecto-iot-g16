@@ -42,7 +42,9 @@
 #define BRILLO_LED        25     // 0-255
 
 // ---------- Tiempos ----------
-#define PERIODO_JUEGO_MS      20     // 50 Hz: lógica del juego y envío al navegador
+#define PERIODO_JUEGO_MS      20     // 50 Hz: lógica del juego
+#define WEB_CADA_N            2      // al navegador 1 de cada N fotos (2 = 25 Hz): menos carga para una WiFi floja
+#define TX_POTENCIA_CONECTADO WIFI_POWER_15dBm   // tras conectar (para conectar se usa 8,5 dBm). Si se reinicia o no conecta, probad WIFI_POWER_11dBm
 #define CUENTA_ATRAS_MS       3000   // 3, 2, 1... antes de empezar
 #define MANDO_PERDIDO_MS      600    // sin datos de un mando -> desconectado
 #define ESTADO_JUGANDO_MS     1000   // estado por MQTT mientras se juega
@@ -52,6 +54,10 @@
 
 #define DATOS_PERIODO_S       300    // "datos" de cada placa cada N s (lo cambia GRUPO/<id>/config {"envia":N})
 #define NODO_PERDIDO_MS       3000   // sin paquetes de un mando -> su conexion pasa a online:false
+
+// ---------- Cazador: recarga y mira ----------
+#define RECARGA_PITCH_GRADOS  -45    // recarga = apuntar al suelo: pitch por debajo de esto (grados)
+#define MIRA_CONGELA_PITCH    -40    // con pitch por debajo de esto la mira se congela (el yaw de Euler es inestable cerca de -90)
 
 // ---------- Opciones ----------
 #define MANDO_VIRTUAL     1      // 1 = la página acepta ratón/teclado si no hay mando real (?virtual=1)

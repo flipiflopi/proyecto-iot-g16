@@ -2,8 +2,8 @@
 // secrets.h está en .gitignore: NUNCA se sube al repositorio.
 #pragma once
 
-#define WIFI_SSID   "NOMBRE_DE_LA_WIFI"   // Hotspot del móvil o router propio: 2,4 GHz, WPA2-Personal (NO eduroam)
-#define WIFI_PASS   "CLAVE_DE_LA_WIFI"
+#define WIFI_SSID   "ALFIL_PISOS"         // WiFi de casa de Iván (2,4 GHz, WPA2). Para otra red, cambiadla aquí
+#define WIFI_PASS   "alfil2020"
 
 #define MQTT_SERVER "iot.ac.uma.es"
 #define MQTT_PORT   1883

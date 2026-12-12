@@ -13,8 +13,17 @@
    3) Envía yaw/pitch/roll + gatillo a 50 Hz por ESP-NOW unicast.
       Los primeros ESTABILIZAR_MS el DMP aún se asienta.        LED amarillo
       Después se RECENTRA solo (2 vibraciones cortas).          LED verde
-   4) Gatillo (GPIO4): pulsar = disparo/turbo + vibración corta.
-      Mantener 2 s = recentrar (apuntad antes al centro de la pantalla).
+   4) Botones (a GND, INPUT_PULLUP, con antirrebote). Bits del campo `botones` (protocolo.h):
+        bit 0 = gatillo (GPIO4): disparo / turbo. Mantener 2 s = recentrar.
+        bit 1 = botón A  (GPIO3): mantener 2 s = recentrar (útil cogido de lado).
+        bit 2 = botón 1  (GPIO0): reservado.
+        bit 3 = botón 2  (GPIO1): turbo del pájaro (la consola lo trata como el gatillo). Mantener 2 s = recentrar.
+        bit 4 = "recién recentrado" (no es un botón): sube ~300 ms tras cada recentrado y la consola
+                devuelve el pájaro al centro de la pantalla.
+      Apuntad antes al centro de la pantalla al recentrar.
+   4b) Si la IMU deja de responder (cable suelto, cuelgue del I2C) el mando NO se bloquea:
+      reinicia el I2C y el DMP cada ~1 s hasta que vuelve, y sigue enviando la última
+      orientación y ESP-NOW. LED magenta mientras no hay IMU.
 
    5) FOTA (etapa 9): cuando la consola se lo ordena (ACC_FOTA), deja ESP-NOW, se
       conecta a la WiFi, descarga su firmware (cazador.bin / pajaro.bin) y se
@@ -49,7 +58,7 @@
 
 // ---------------- CONFIGURACIÓN ----------------
 #ifndef ID_MANDO            // (preparar_version.py los pasa con -DID_MANDO=N -DFW_MANDO=N)
-#define ID_MANDO 1          // 1 = cazador, 2 = pájaro (cambiadlo en la segunda placa)
+#define ID_MANDO 2          // 1 = cazador, 2 = pájaro (cambiadlo en la segunda placa)
 #endif
 #define SENSOR_SIMULADO 0   // 1 = sin IMU (orientación falsa, como la prueba 09)
 #ifndef FW_MANDO
@@ -59,7 +68,10 @@
 const int PIN_SDA     = 6;
 const int PIN_SCL     = 7;
 const int PIN_MOTOR   = 5;
-const int PIN_GATILLO = 4;
+const int PIN_GATILLO = 4;   // bit 0 de `botones`
+const int PIN_BOTON_A = 3;   // bit 1
+const int PIN_BOTON_1 = 0;   // bit 2
+const int PIN_BOTON_2 = 1;   // bit 3 (turbo del pájaro)
 #ifdef RGB_BUILTIN
 const int PIN_RGB = RGB_BUILTIN;
 #else
@@ -70,6 +82,8 @@ const uint32_t PERIODO_MS       = 20;      // 50 Hz
 const uint32_t ESTABILIZAR_MS   = 10000;   // espera a que se asiente el yaw del DMP antes de recentrar
 const uint32_t RECENTRAR_MS     = 2000;    // mantener el gatillo para recentrar
 const uint32_t ANTIRREBOTE_MS   = 30;
+const uint32_t IMU_SIN_DATOS_MS = 1000;    // sin paquetes del DMP durante este tiempo = IMU caída
+const uint32_t IMU_REINTENTO_MS = 1000;    // cada cuánto se intenta reiniciar la IMU caída
 const uint8_t  FALLOS_PARA_REBUSCAR = 25;
 const uint8_t  BRILLO_LED       = 25;      // 0-255
 
@@ -79,11 +93,22 @@ const uint8_t  BRILLO_LED       = 25;      // 0-255
 const int16_t OFFSETS_IMU[3][6] = {
   {     0,     0,    0,  0,  0,  0 },   // (sin uso)
   { -1054, -1939, 3384, 79, 27, 34 },   // 1 = IMU "C" del cazador: la de la CORREA NEGRA (calibrada 2026-12-03)
-  {     0,     0,    0,  0,  0,  0 },   // 2 = IMU "P" del pájaro  (PENDIENTE: pegad aquí su línea)
+  { -1082, -5503, 2814, 15, -52, 23 },   // 2 = IMU "P" del pájaro (calibrada 2026-12-10)
 };
 
 // Signos según el montaje de la IMU en el mando (ajustar en la etapa 10 si un eje va al revés)
 const float SIGNO_YAW = 1, SIGNO_PITCH = 1, SIGNO_ROLL = 1;
+
+// Agarre de lado (el pájaro es una barra que se coge horizontal con las dos manos, con la IMU girada
+// 90° en yaw): se intercambian los ejes. Inclinación lateral del juego (roll) = giro sobre el eje Y de
+// la IMU; morro arriba/abajo (pitch) = giro sobre el eje X. Se calcula con el vector de gravedad del
+// DMP (no con Euler). Si alguno sale al revés, cambiad su signo aquí.
+#if ID_MANDO == 2
+const bool AGARRE_DE_LADO = true;
+#else
+const bool AGARRE_DE_LADO = false;
+#endif
+const float SIGNO_ALABEO = 1, SIGNO_CABECEO = 1;
 
 const uint32_t MAGIC = MAGIC_PROTOCOLO;
 uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -105,6 +130,10 @@ struct Orientacion { float yaw, pitch, roll; };
 Orientacion abs_ = {0, 0, 0};     // última lectura absoluta
 Orientacion cero = {0, 0, 0};     // origen del recentrado
 uint32_t paquetesIMU = 0;
+bool     imuOk = false;            // la IMU está iniciada y mandando datos
+uint32_t tUltimoFifo = 0;          // millis() del último paquete del DMP
+bool     hayCalGiro = false;       // ya hay offsets de giroscopio calibrados (se reponen al reiniciar la IMU)
+int16_t  calGiro[3] = {0, 0, 0};
 
 MPU6050 mpu;
 uint8_t fifo[64];
@@ -121,6 +150,7 @@ void ledAmarillo() { led(BRILLO_LED, BRILLO_LED * 0.7, 0); }
 void ledAzul()     { led(0, 0, BRILLO_LED); }
 void ledVerde()    { led(0, BRILLO_LED, 0); }
 void ledRojo()     { led(BRILLO_LED, 0, 0); }
+void ledMagenta()  { led(BRILLO_LED, 0, BRILLO_LED); }   // sin IMU
 
 // ---------- Vibración (tarea + cola, como la prueba 03) ----------
 struct Paso { uint8_t intensidad; uint16_t ms; };
@@ -166,14 +196,19 @@ void calibrarGiro() {
   mpu.CalibrateGyro(6);
   mpu.resetFIFO();
   mpu.setDMPEnabled(true);
+  calGiro[0] = mpu.getXGyroOffset(); calGiro[1] = mpu.getYGyroOffset(); calGiro[2] = mpu.getZGyroOffset();
+  hayCalGiro = true;
   Serial.println("\nGiroscopio calibrado.");
 }
 
-bool iniciarIMU() {
+// reiniciar = true: recuperación con el mando posiblemente en movimiento (se reinicia el I2C y se
+// reponen los offsets del giroscopio ya calibrados en vez de recalibrar).
+bool iniciarIMU(bool reiniciar = false) {
 #if SENSOR_SIMULADO
   Serial.println("SENSOR_SIMULADO = 1: orientación falsa, sin IMU.");
   return true;
 #else
+  if (reiniciar) Wire.end();
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(400000);
   mpu.initialize();
@@ -191,7 +226,13 @@ bool iniciarIMU() {
   else
     Serial.printf("Offsets de la IMU %s aplicados: %d %d %d / %d %d %d\n",
                   ID_MANDO == 1 ? "C (cazador)" : "P (pájaro)", o[0], o[1], o[2], o[3], o[4], o[5]);
-  calibrarGiro();                     // el giro se recalibra igualmente en cada arranque
+  if (reiniciar && hayCalGiro) {      // recuperación: sin recalibrar, con la calibración de antes
+    mpu.setXGyroOffset(calGiro[0]); mpu.setYGyroOffset(calGiro[1]); mpu.setZGyroOffset(calGiro[2]);
+    mpu.resetFIFO();
+    mpu.setDMPEnabled(true);
+  } else {
+    calibrarGiro();                   // el giro se recalibra en cada arranque
+  }
   return true;
 #endif
 }
@@ -215,12 +256,24 @@ bool leerOrientacion(Orientacion &o) {
   o.yaw = ypr[0] * 180.0f / M_PI;
   o.pitch = ypr[1] * 180.0f / M_PI;
   o.roll = ypr[2] * 180.0f / M_PI;
+  if (AGARRE_DE_LADO) {
+    // Con la gravedad (medida en ejes de la IMU): inclinar a los lados -> alabeo (atan2 de y, z),
+    // morro arriba/abajo -> cabeceo (x contra el plano y-z). (Ejes intercambiados respecto a antes:
+    // cogido de lado, los lados movían el pájaro arriba/abajo y viceversa.)
+    // El yaw del DMP se deja tal cual (el pájaro no lo usa; el recentrado quita el desfase de 90°).
+    o.roll  = SIGNO_ALABEO  * atan2f(gravedad.y, gravedad.z) * 180.0f / M_PI;
+    o.pitch = SIGNO_CABECEO * atan2f(gravedad.x, sqrtf(gravedad.y * gravedad.y + gravedad.z * gravedad.z)) * 180.0f / M_PI;
+  }
   return true;
 #endif
 }
 
+uint32_t tRecentrado = 0;            // millis() del último recentrado (0 = ninguno): activa el bit 4 de `botones`
+const uint32_t AVISO_RECENTRADO_MS = 300;
+
 void recentrar(const char *motivo) {
   cero = abs_;
+  tRecentrado = millis() ? millis() : 1;
   vibrar(VIB_DOBLE);
   ledVerde();
   Serial.printf("Recentrado (%s): el punto actual es ahora el centro.\n", motivo);
@@ -363,14 +416,18 @@ void setup() {
   ledcAttach(PIN_MOTOR, 20000, 8);
   ledcWrite(PIN_MOTOR, 0);                  // motor parado al arrancar
   pinMode(PIN_GATILLO, INPUT_PULLUP);
+  pinMode(PIN_BOTON_A, INPUT_PULLUP);
+  pinMode(PIN_BOTON_1, INPUT_PULLUP);
+  pinMode(PIN_BOTON_2, INPUT_PULLUP);
   colaVibracion = xQueueCreate(4, sizeof(uint8_t));
   xTaskCreate(tareaVibracion, "vibracion", 2048, nullptr, 3, nullptr);
 
   Serial.printf("\n=== MANDO DE LA CONSOLA %d (%s) - firmware v%d ===\n", ID_MANDO, ID_MANDO == 1 ? "cazador" : "pájaro", FW_MANDO);
-  if (!iniciarIMU()) {
-    ledRojo();
-    Serial.println("ERROR: la IMU no responde. Pasad la prueba 01 o poned SENSOR_SIMULADO 1.");
-    while (true) delay(1000);
+  imuOk = iniciarIMU();
+  tUltimoFifo = millis();
+  if (!imuOk) {
+    ledMagenta();
+    Serial.println("ERROR: la IMU no responde. Seguiré reintentándolo cada segundo (¿cables SDA/SCL? prueba 01).");
   }
 
   WiFi.mode(WIFI_STA);
@@ -387,7 +444,7 @@ void setup() {
 
   buscarBase();
   enviarVersion();
-  ledAmarillo();                             // aún estabilizando
+  if (imuOk) ledAmarillo(); else ledMagenta();   // aún estabilizando / sin IMU
   Serial.printf("Estabilizando el DMP %lu s; después se recentra solo.\n", ESTABILIZAR_MS / 1000);
 }
 
@@ -396,9 +453,20 @@ void loop() {
   static uint32_t tInicio = millis(), tStats = millis();
   static bool recentradoInicial = false;
   static uint16_t seq = 0;
-  // gatillo
-  static bool estable = HIGH, lecturaAnterior = HIGH, recentradoPorBoton = false;
-  static uint32_t tCambio = 0, tPulsado = 0;
+  static uint32_t tReintentoIMU = 0;
+  // Botones con antirrebote: bit del campo `botones`, y si mantenerlo RECENTRAR_MS recentra
+  struct Boton {
+    uint8_t pin, bit;
+    bool recentra;
+    bool estable, anterior, yaRecentrado;
+    uint32_t tCambio, tPulsado;
+  };
+  static Boton botones[] = {
+    { PIN_GATILLO, 0, true,  HIGH, HIGH, false, 0, 0 },
+    { PIN_BOTON_A, 1, true,  HIGH, HIGH, false, 0, 0 },
+    { PIN_BOTON_1, 2, false, HIGH, HIGH, false, 0, 0 },
+    { PIN_BOTON_2, 3, true,  HIGH, HIGH, false, 0, 0 },
+  };
 
   // --- Base perdida u órdenes por serie ---
   if (fallosSeguidos >= FALLOS_PARA_REBUSCAR) {
@@ -437,7 +505,7 @@ void loop() {
     else if (c == 'z') recentrar("serie");
     else if (c == 'g') {
 #if !SENSOR_SIMULADO
-      calibrarGiro();
+      if (imuOk) calibrarGiro();
 #endif
       recentrar("tras calibrar");
       siguiente = millis();
@@ -445,24 +513,53 @@ void loop() {
   }
 
   // --- IMU: leer siempre que haya dato (el DMP da 100 Hz) ---
+#if !SENSOR_SIMULADO
+  if (imuOk) {
+    if (leerOrientacion(abs_)) { paquetesIMU++; tUltimoFifo = millis(); }
+    else if (millis() - tUltimoFifo >= IMU_SIN_DATOS_MS) {
+      imuOk = false;
+      tReintentoIMU = millis();
+      ledMagenta();
+      Serial.println("\n⚠️  La IMU no da datos (1 s sin paquetes del DMP): se reiniciará el I2C y el DMP. Sigo enviando la última orientación.");
+    }
+  } else if (millis() - tReintentoIMU >= IMU_REINTENTO_MS) {
+    tReintentoIMU = millis();
+    Serial.println("Reintentando la IMU (reinicio de I2C y DMP)...");
+    if (iniciarIMU(true)) {
+      imuOk = true;
+      tUltimoFifo = millis();
+      recentradoInicial = false;          // el yaw del DMP vuelve a empezar: dejar que se asiente y recentrar
+      tInicio = millis();
+      ledAmarillo();
+      Serial.println("IMU recuperada. Se recentrará sola en unos segundos.");
+    } else {
+      ledMagenta();
+    }
+  }
+#else
   if (leerOrientacion(abs_)) paquetesIMU++;
+#endif
 
   // --- Recentrado automático cuando el DMP se ha asentado ---
-  if (!recentradoInicial && millis() - tInicio >= ESTABILIZAR_MS) {
+  if (!recentradoInicial && imuOk && millis() - tInicio >= ESTABILIZAR_MS) {
     recentradoInicial = true;
     recentrar("automático al arrancar");
   }
 
-  // --- Gatillo con antirrebote ---
-  bool lectura = digitalRead(PIN_GATILLO);
-  if (lectura != lecturaAnterior) { tCambio = millis(); lecturaAnterior = lectura; }
-  if (millis() - tCambio >= ANTIRREBOTE_MS && lectura != estable) {
-    estable = lectura;
-    if (estable == LOW) { tPulsado = millis(); recentradoPorBoton = false; }   // la vibración la decide la consola
-  }
-  if (estable == LOW && !recentradoPorBoton && millis() - tPulsado >= RECENTRAR_MS) {
-    recentradoPorBoton = true;
-    recentrar("gatillo mantenido 2 s");
+  // --- Botones con antirrebote ---
+  uint8_t mascara = 0;
+  for (Boton &b : botones) {
+    bool lectura = digitalRead(b.pin);
+    if (lectura != b.anterior) { b.tCambio = millis(); b.anterior = lectura; }
+    if (millis() - b.tCambio >= ANTIRREBOTE_MS && lectura != b.estable) {
+      b.estable = lectura;
+      if (b.estable == LOW) { b.tPulsado = millis(); b.yaRecentrado = false; }   // la vibración la decide la consola
+    }
+    if (b.estable == LOW) mascara |= (1 << b.bit);
+    if (b.recentra && b.estable == LOW && !b.yaRecentrado && millis() - b.tPulsado >= RECENTRAR_MS) {
+      b.yaRecentrado = true;
+      recentrar(b.bit == 0 ? "gatillo mantenido 2 s" : b.bit == 1 ? "botón A mantenido 2 s" : "botón 2 mantenido 2 s");
+    }
   }
 
   // --- 50 Hz: enviar a la base ---
@@ -478,7 +575,9 @@ void loop() {
   p.yaw     = SIGNO_YAW   * envolver(abs_.yaw - cero.yaw);
   p.pitch   = SIGNO_PITCH * (abs_.pitch - cero.pitch);
   p.roll    = SIGNO_ROLL  * (abs_.roll - cero.roll);
-  p.botones = (estable == LOW) ? 1 : 0;
+  // bit 4 = recién recentrado (~300 ms): la consola devuelve el pájaro al centro
+  if (tRecentrado && millis() - tRecentrado < AVISO_RECENTRADO_MS) mascara |= (1 << 4);
+  p.botones = mascara;   // bit0 gatillo, bit1 A, bit2 botón 1, bit3 botón 2, bit4 recentrado
   esp_now_send(macBase, (uint8_t *)&p, sizeof(p));
 
   // --- Estadísticas cada 5 s ---

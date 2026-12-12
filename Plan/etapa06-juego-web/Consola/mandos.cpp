@@ -28,6 +28,10 @@ namespace {
   volatile uint8_t canal = 0;
   uint16_t seqOrden = 0;
 
+  // Bits de `botones` que cuentan como "botón principal" de cada mando (ver protocolo.h):
+  // cazador = gatillo (bit 0); pájaro = gatillo (bit 0) O botón 2 (bit 3), porque se coge de lado con dos manos.
+  uint8_t mascaraBoton(uint8_t id) { return id == MANDO_PAJARO ? 0x09 : 0x01; }
+
   void macATexto(const uint8_t *mac, char *b) {
     snprintf(b, 18, "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   }
@@ -140,16 +144,19 @@ namespace Mandos {
     bool virt = d.tVirtual && (int32_t)(ahora - d.tVirtual) < (int32_t)MANDO_PERDIDO_MS;
     if (real) {
       e.yaw = d.ultimo.yaw; e.pitch = d.ultimo.pitch; e.roll = d.ultimo.roll;
-      e.boton = (d.botonesAcum & 1) || (d.ultimo.botones & 1);
+      e.boton = ((d.botonesAcum | d.ultimo.botones) & mascaraBoton(id)) != 0;
+      e.recentrado = (d.ultimo.botones & 0x10) != 0;   // bit 4: recién recentrado (no es un botón: no entra en mascaraBoton)
       d.botonesAcum = 0;
       e.conectado = true;
     } else if (virt) {
       e = d.virt;
-      e.boton = d.virt.boton || (d.botonesAcum & 1);
+      e.boton = d.virt.boton || (d.botonesAcum & mascaraBoton(id));
+      e.recentrado = false;
       d.botonesAcum = 0;
       e.conectado = true;
     } else {
       e.boton = false;
+      e.recentrado = false;
       e.conectado = false;
     }
     taskEXIT_CRITICAL(&cerrojo);

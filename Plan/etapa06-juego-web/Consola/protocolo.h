@@ -33,7 +33,7 @@ typedef struct __attribute__((packed)) {
   uint8_t  id;        // 1 cazador, 2 pájaro
   uint16_t seq;
   float    yaw, pitch, roll;   // grados, ya recentrados
-  uint8_t  botones;   // bit0 = gatillo / turbo
+  uint8_t  botones;   // bits: 0 = gatillo (disparo / turbo), 1 = botón A (recentrar), 2 = botón 1, 3 = botón 2 (turbo del pájaro), 4 = recién recentrado (~300 ms; no es un botón: el pájaro salta al centro)
 } PaqueteOrientacion;
 
 enum AccionMando : uint8_t { ACC_VIBRAR = 1, ACC_LED = 2, ACC_FOTA = 3 };   // ACC_FOTA: dato = versión que hay en el servidor
