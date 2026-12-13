@@ -116,6 +116,29 @@ Notas de las pruebas:
 - Sin `rango`/`desde`, la API usa los últimos 7 días; el prompt lo explica al LLM.
 - El LLM es no determinista: alguna vez genera una consulta con parámetros que la lista blanca descarta; entonces se avisa en depuración y el usuario recibe «No he entendido bien…».
 
+## Límite gratuito de Groq (8000 tokens/min)
+
+**Síntoma:** a veces el bot contestaba «No he podido entenderte ahora mismo; prueba con los comandos, /ayuda» justo después de otra pregunta de datos. **Causa:** el plan gratuito de Groq para `openai/gpt-oss-120b` permite **8000 tokens por minuto** (cabeceras `x-ratelimit-limit-tokens: 8000`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens`, y `retry-after` en el 429). Una pregunta de datos hace 2 llamadas (1ª: system prompt + memoria; 2ª: datos de la API) y gastaba unos 3000-5000 tokens, así que la siguiente pregunta del mismo minuto recibía un **HTTP 429**.
+
+**Qué se ha cambiado**
+
+- **Diagnóstico:** `fallo()` del nodo «interpretar respuesta» escribe además con `node.log`, y el motivo sale en `docker logs iot-docker-nodered-1` (no solo en la pestaña de depuración).
+- **Reintento:** nodo nuevo «LLM: reintento si Groq da 429/503» entre el `http request` de Groq y el intérprete. Espera lo que indique `retry-after` o `x-ratelimit-reset-tokens` (`922ms`, `7.5s`, `1m2s`...; acotado a 1-20 s), manda «escribiendo...» mientras tanto y repite la **misma** petición (copia en `msg.peticion`) hasta 2 veces. Si se agotan, el usuario recibe: «Ahora mismo hay muchas preguntas seguidas (límite gratuito de la IA). Espera unos segundos y repítemela, o usa /ayuda.»
+- **Menos tokens:** system prompt de la 1ª llamada de 6,5 kB a 2,9 kB (mismas reglas, sin ejemplos redundantes, comandos y endpoints compactos); `max_completion_tokens` 600 (1ª) y 800 (2ª); memoria guardada en JSON compacto (respuesta de máx. 160 caracteres + comandos/consultas solo si los hay); datos de `/api/partidas` como filas-array con 10 campos, máx. 15 filas, más un `resumen` precalculado en Node-RED (partidas válidas, victorias y mejor puntuación del jugador como cazador y como pájaro, mejores puntuaciones) para que el LLM no tenga que contar. Además la lista blanca tolera `limite` en `/api/partidas` (lo pide el LLM a menudo) y lo ignora en vez de descartar la consulta.
+
+**Medidas** (`usage.total_tokens`, mismo modelo, llamadas reales a Groq ejecutando las funciones del flujo con una memoria simulada):
+
+| Pregunta | Antes (1ª + 2ª) | Después (1ª + 2ª) |
+|---|---|---|
+| «cuantas partidas ha ganado alex» | 1905 + 1270 = 3175 | 1086 + 936 = 2022 |
+| «y como cazador?» (con la anterior en memoria) | 1913 + 1288 = 3201 | 1137 + 928 = 2065 |
+| «quien tiene la mejor puntuacion de cazador?» | 1946 (solo 1ª: `/ranking cazador`) | 1136 (solo 1ª) |
+| consulta grande (ranking + `rango=todo`, 20 partidas) | 2019 + 3021 = 5040 | 1105 + 1208 = 2313 (últimas partidas, 15 filas) |
+
+El prompt de la 1ª llamada pasa de ~1850 a ~1000 tokens, y la 2ª llamada de 1200-2600 a ~850-1050. Con 8000 tokens/min caben unas 3-4 preguntas de datos por minuto en vez de 2. En una ráfaga de 7 preguntas seguidas aparecieron 4 respuestas 429 (`retry-after` 5-12 s) y **todas** se resolvieron con un único reintento.
+
+**Para saber cuánto queda:** la cabecera `x-ratelimit-remaining-tokens` de cada respuesta, y `x-ratelimit-reset-tokens` indica cuándo se rellena. Si el plan sigue corto, bajar `VENTANA` (memoria) o `MAX_FILAS` del nodo de recorte.
+
 ## Para la memoria
 
 Hemos añadido al bot de Telegram un modo de lenguaje natural usando un LLM (`openai/gpt-oss-120b`) a través de la API REST de Groq, llamada con un nodo `http request`. El LLM no controla nada directamente: solo traduce la frase a uno o varios comandos del bot (o a una respuesta o consulta) en un JSON estricto, y esos comandos se reinyectan por el mismo camino que los escritos a mano, por lo que se conservan la autorización por chatId y la confirmación de la consola. Para preguntas sobre datos se usa un patrón de dos pasos: el LLM pide consultas a nuestra propia API REST (con lista blanca de endpoints y parámetros) y una segunda llamada redacta la respuesta usando solo esos datos, sin inventar. Cada chat tiene memoria conversacional en el flow context con una ventana deslizante de 5 interacciones, y `/olvidar` la borra. La clave de Groq se guarda como credencial cifrada del nodo (no aparece en los flujos exportados ni en el repositorio) y los fallos (timeout, error de API, JSON inválido) producen un mensaje amable y un aviso en depuración.
