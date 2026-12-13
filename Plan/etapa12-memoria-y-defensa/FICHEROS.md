@@ -60,7 +60,9 @@ Rutas desde la raíz del repositorio. Los `secrets.h` (WiFi, MQTT, FOTA) **no se
 ### Diseños 3D: `Plan/etapa10-soportes-de-los-mandos/`
 | Fichero | Descripción |
 |---|---|
-| `etapa10-soportes-de-los-mandos/mando/stl/*.stl` | Piezas del soporte del mando listas para imprimir: `superior`, `inferior`, `tapa`, `gatillo`, `boton` |
+| `etapa10-soportes-de-los-mandos/mando/stl/*.stl` | Piezas del mando en U listas para imprimir: `carcasa_izquierda`, `carcasa_derecha`, `soporte_placa_dupont` o `soporte_placa_perforada`, `placa_imu`, `gatillo`, `boton`, `visor_led` |
+| `etapa10-soportes-de-los-mandos/mando/camas/*.stl` | Las dos camas de la Bambu Lab A1 con las piezas ya colocadas |
+| `etapa10-soportes-de-los-mandos/mando/mando_pinza.py` | Modelo paramétrico en CadQuery (genera STL, STEP y camas) |
 
 ### Documentación
 | Fichero | Descripción |
