@@ -145,23 +145,22 @@ El prompt de la 1ª llamada pasa de ~1850 a ~1000 tokens, y la 2ª llamada de 12
 
 **Solución:** Node-RED calcula los datos y el LLM solo los lee.
 
-- Con `jugador`, cada partida llega ordenada de más reciente a más antigua, como objeto con claves explícitas: `n` (1 = la más reciente), `fecha` (hora de España), `papel_del_jugador`, `puntos_del_jugador`, `resultado_del_jugador` (ganó/perdió/no válida), `rival`, `puntos_rival` y, según el papel, `impactos`/`disparos` o `vidas_restantes`. Los nombres se comparan sin tildes ni mayúsculas.
-- El `resumen` trae ya calculado: total, partidas y victorias por papel, `ultima_como_cazador`, `ultima_como_pajaro` y `mejor_puntuacion_como_*` (con la etiqueta «mejor»). Si nunca jugó con ese papel, lo dice el propio dato.
-- Sin jugador, las filas son objetos `{n, fecha, ganador, cazador, pts_cazador, pajaro, pts_pajaro, valida}`. Máximo 15 filas (8 con jugador, para ahorrar tokens).
-- La 2ª llamada usa solo esos datos: última = `n:1`, anterior = `n:2`, «última como X» = campo del resumen, y «mejor» nunca es «última».
-- Ni la 1ª ni la 2ª llamada deben usar markdown; además el nodo «interpretar respuesta» quita `**`, `__`, `` ` `` y `#` y convierte los bloques de código en texto plano antes de enviar a Telegram.
-- El prompt de la 1ª llamada limita el bot a temas del juego: ante algo ajeno («¿qué es un bucle for?») responde en una frase y sugiere /ayuda (saludos y gracias sí se contestan).
+- Con `jugador`, el `resumen` trae objetos **completos y ya resueltos**: `ultima_partida`, `penultima_partida`, `ultima_como_cazador`, `ultima_como_pajaro`, `ultima_victoria`, `mejor_como_cazador` y `mejor_como_pajaro`. Cada uno lleva `fecha` (hora de España), `papel`, `puntos_del_jugador`, `resultado` (ganó/perdió/no válida), `rival`, `puntos_rival` y un `texto` ya redactado («12/12/2026 a las 18:26 · cazador · 49 puntos · perdió contra alex (800)»). Si no existe (p. ej. nunca jugó de cazador) el campo dice «no consta…». También `victorias_texto` («5 en total: 0 como cazador y 5 como pájaro»). Los nombres se comparan sin tildes ni mayúsculas.
+- La lista `partidas_recientes` (solo 5, más reciente primero, solo `texto`) sirve para «últimas partidas». Sin jugador, las filas son `{n, fecha, ganador, cazador, pts_cazador, pajaro, pts_pajaro, valida}` (máx. 15).
+- La 2ª llamada solo copia los datos del objeto que toca, en una frase natural; no recalcula nada de la lista y no menciona campos internos. Hay un segundo fallo corregido: en una prueba real el bot dijo que el rival hizo 900 en la partida anterior (eran 800) y escribió «(n=2)»; con la lista numerada el LLM mezclaba filas, por eso ahora las preguntas típicas se responden con objetos del resumen y no con la lista.
+- Si Groq responde 400 `json_validate_failed` (JSON mal formado, ocurre alguna vez), el nodo de reintento repite la petición (hasta 2 veces).
+- Ni la 1ª ni la 2ª llamada deben usar markdown; el nodo «interpretar respuesta» quita `**`, `__`, `` ` `` y `#` y convierte los bloques de código en texto plano.
+- El prompt de la 1ª llamada limita el bot a temas del juego: ante algo ajeno responde en una frase y sugiere /ayuda (saludos y gracias sí se contestan).
 
-**Pruebas** (llamadas reales a Groq, memoria encadenada; tokens = 1ª + 2ª llamada):
+**Pruebas** (llamadas reales a Groq, memoria encadenada, cada pregunta 3 veces: siempre correcto). Tokens = 1ª + 2ª llamada, unos 2600-2950 por pregunta de datos.
 
-| Pregunta | Respuesta | Tokens |
-|---|---|---|
-| «que puntuacion ha tenido ivan en su ultima partida?» | Iván jugó como cazador y obtuvo 0 puntos | 1141 + 1341 |
-| «y en la anterior a esa?» | cazador, 2026-12-12 18:26, 49 puntos, perdió contra alex (800) | 1220 + 1419 |
-| «y en su ultima como cazador?» | 2026-12-12 21:13, perdió con 0 puntos contra alex (900) | 1292 + 1363 |
-| «cuantas partidas ha ganado alex» | 5 partidas (todas como pájaro) | 1129 + 1296 |
-| «y como cazador?» | Alex no ha jugado como cazador | 1191 + 1318 |
-| «que es un bucle for?» | «Solo te ayudo con la consola Cazador vs. Pájaro; prueba /ayuda.» | 1229 |
+| Pregunta | Respuesta (las 3 veces) |
+|---|---|
+| «que puntuacion ha tenido ivan en su ultima partida?» | 12/12/2026 21:13, cazador, 0 puntos, perdió contra alex (900) |
+| «y en la anterior a esa?» | 12/12/2026 18:26, cazador, 49 puntos, perdió contra alex (800) |
+| «cuando fue la ultima partida que gano alex?» | 12/12/2026 21:13, pájaro, 900 puntos, ganó contra ivan (0) |
+| «cual es la mejor puntuacion de ivan?» | 467 puntos (12/12/2026 18:19, ganó contra alex) |
+| «cuantas partidas ha ganado alex» | 5 (0 como cazador y 5 como pájaro) |
 
 ## Para la memoria
 
