@@ -99,6 +99,7 @@ Para cada una: haced el fallo **durante una partida** (salvo que diga otra cosa)
 | G4 | **Resultado pendiente + reinicio** | Como G3, pero antes de arrancar el broker pulsad RST en la consola | Tras el reinicio la partida sigue pendiente y se envía al volver el broker (no se pierde) |
 | G5 | **WiFi caída** | Apagar el hotspot 30 s jugando y volver a encenderlo | El juego y los mandos (ESP-NOW) pueden dar tirones mientras la consola busca la WiFi. Al volver: la consola reconecta WiFi y MQTT sola; si el canal ha cambiado, los mandos la vuelven a buscar. **Apuntad qué pasa de verdad** |
 | G6 | **IMU desconectada** | Con el mando **apagado**, soltar un cable de la IMU y encenderlo | LED rojo y «ERROR: la IMU no responde» en el serie; no envía basura. (Soltarla en marcha: opcional, apuntad qué hace) |
+| G7 | **Temporizadores (consola v5)** | Publicar `{"envia":10}` en `II16/esp32c3-D9D878/config` (desde Node-RED) y, al acabar, `{"envia":300}` | Llega un `datos` de la consola enseguida y luego uno cada 10 s (temporizador `xTimer` con `xTimerChangePeriod`); en el serie `[NODOS] ... datos cada 10 s`. Con `300` vuelve a cada 5 min |
 | G7 | **Página cerrada / varias pantallas** | Cerrar el navegador jugando; abrir la página en el PC y en un móvil a la vez | La partida no se entera; las dos pantallas ven lo mismo |
 | G8 | **Mandos de otros grupos** | (si hay más grupos en el laboratorio) | No interfieren: la consola ignora los paquetes con otro número mágico |
 
@@ -172,10 +173,11 @@ El **mando del pájaro no estaba conectado** en ninguna de las dos (0 paquetes, 
 | F Telegram | ⬜ | Lo prepara otro compañero |
 | G1 Mando apagado | 🟡 | El cazador se desconectó y volvió solo varias veces (eventos `mando_desconectado` / `mando_conectado`, 4-13 s) |
 | G2 Consola reiniciada | 🟡 | 7 arranques de la consola (subidas de código y cambio de red): Node-RED marca la desconexión (LWT) y la reconexión cada vez |
-| G3 Broker caído | ⬜ | Con el broker de la universidad no se puede parar: se probará parando Node-RED (ver abajo) |
+| G3 Broker caído | ⬜ | Con el broker de la universidad no se puede parar: se probará parando Node-RED (`docker stop iot-docker-nodered-1`, partida corta, `docker start`). Comprueba también el temporizador de reintento del resultado (cada 5 s) de la consola v5 |
 | G4 Pendiente + reinicio | ⬜ | |
 | G5 WiFi caída | 🟡 | Cambio de `infind` al hotspot: la consola se reconectó al broker y Node-RED también, sin tocar nada en el PC |
 | G6 IMU desconectada | ⬜ | |
+| G7 Temporizadores | ⬜ | El de estado (1 s jugando / 5 s fuera) ya probado el 13/12; falta el cambio de `envia` por MQTT |
 | G7 Varias pantallas | ⬜ | |
 | G8 Otros grupos | ⬜ | |
 | H FOTA | ❌ | La comprobación al arrancar da «no se pudo leer la versión del servidor» y **ninguna petición llegó al servidor del PC**: la `FOTA_URL` de la consola no apunta a él. Además falta preparar la v2 |
@@ -241,8 +243,8 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 16. Al arrancar, la consola solo comprueba **su** versión; los mandos se actualizan con BOOT 2 s, `u`, `/actualizar` o la comprobación periódica. Por cable siempre quedan en v1.
 
 ### Siguiente sesión
-- Bloque G (robustez) y 5 partidas seguidas, autonomía y vídeo de la demo (I).
+- Bloque G (robustez, G1-G7: G3 y G7 prueban los temporizadores FreeRTOS de la consola v5) y 5 partidas seguidas, autonomía y vídeo de la demo (I).
 - Cazador: `WHO_AM_I = 0x00` a ratos (se recupera solo): repasar las soldaduras de SDA/SCL.
 
 ## Terminada cuando
-Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G6).
+Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G7).
