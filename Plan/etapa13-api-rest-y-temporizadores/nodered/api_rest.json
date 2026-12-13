@@ -1,0 +1,851 @@
+[
+  {
+    "id": "a1300000000000a0",
+    "type": "tab",
+    "label": "Consola II16 - API REST",
+    "disabled": false,
+    "info": "API REST en los dos sentidos (etapa 13):\nA) Node-RED expone /api/partidas, /api/ranking, /api/estadisticas y /api/log (leen de MongoDB).\nB) Node-RED lee http://<ip de la consola>/api/estado cada 10 s y lo muestra en el dashboard /dashboard/api-rest.\nDocumentacion: Plan/etapa13-api-rest-y-temporizadores/API-REST.md",
+    "env": []
+  },
+  {
+    "id": "a1300000000000b0",
+    "type": "ui-page",
+    "name": "API REST",
+    "ui": "c0501e0000000004",
+    "path": "/api-rest",
+    "icon": "api",
+    "layout": "grid",
+    "theme": "c0501e0000000005",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 3,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "a1300000000000b1",
+    "type": "ui-group",
+    "name": "Estado de la consola (REST)",
+    "page": "a1300000000000b0",
+    "width": "6",
+    "height": "1",
+    "order": 1,
+    "showTitle": false,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "a1300000000000b2",
+    "type": "ui-group",
+    "name": "Partidas (REST)",
+    "page": "a1300000000000b0",
+    "width": "6",
+    "height": "1",
+    "order": 2,
+    "showTitle": false,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "a130000000000001",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "API REST de la consola II16 (2 bloques)",
+    "x": 330,
+    "y": 40,
+    "info": "Este flujo usa API REST en los DOS sentidos:\nA) Node-RED EXPONE una API REST propia (nodos http in / http response) que lee de MongoDB: /api/partidas, /api/ranking, /api/estadisticas y /api/log.\nB) Node-RED CONSUME la API REST de la consola ESP32: cada 10 s hace GET http://<ip>/api/estado y lo muestra en el dashboard (pagina \"API REST\").\nDocumentacion: Plan/etapa13-api-rest-y-temporizadores/API-REST.md",
+    "wires": []
+  },
+  {
+    "id": "a130000000000002",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "BLOQUE A - Node-RED expone la API REST (GET /api/...)",
+    "x": 330,
+    "y": 80,
+    "info": "Cada endpoint sigue el mismo esquema:\nhttp in -> funcion que VALIDA los parametros (salida 2 = error 400 con {\"error\":...}) -> nodo mongodb4 (find o aggregate) -> funcion que da formato (JSON o CSV) -> http response.\nSi MongoDB falla, el nodo catch del final responde 503.\nLas fechas se interpretan en UTC (YYYY-MM-DD) y las respuestas JSON llevan fechas ISO 8601.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000003",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "/api/partidas",
+    "x": 250,
+    "y": 126,
+    "info": "GET /api/partidas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&formato=json|csv&jugador=<nombre>\nTambien ?rango=dia|semana|mes|todo. Por defecto: ultimos 7 dias, JSON.\nLee la coleccion \"partidas\" de MongoDB filtrando por el campo fecha. Con formato=csv devuelve text/csv con Content-Disposition (descarga) y columnas planas.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000004",
+    "type": "http in",
+    "z": "a1300000000000a0",
+    "name": "GET /api/partidas",
+    "x": 130,
+    "y": 160,
+    "url": "/api/partidas",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "a130000000000005"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000005",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Validar parametros (partidas)",
+    "x": 370,
+    "y": 160,
+    "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nconst formato = leer('formato') || 'json';\nif (formato !== 'json' && formato !== 'csv') throw new Error('formato debe ser json o csv');\nconst jugador = leer('jugador');\nif (jugador !== undefined && jugador.length > 40) throw new Error('jugador demasiado largo (maximo 40 caracteres)');\nconst filtro = { fecha: filtroFecha(r) };\n// Busqueda sin tildes ni mayusculas: se quitan las tildes del texto y cada vocal/n se convierte en una clase [aáàäâã...]\nconst CLASES = { a: 'aAáÁàÀäÄâÂãÃ', e: 'eEéÉèÈëËêÊ', i: 'iIíÍìÌïÏîÎ', o: 'oOóÓòÒöÖôÔõÕ', u: 'uUúÚùÙüÜûÛ', n: 'nNñÑ' };\nconst sinTildes = jugador ? jugador.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').normalize('NFC') : '';\nconst patron = Array.from(sinTildes).map((c) => { const k = c.toLowerCase(); return CLASES[k] ? '[' + CLASES[k] + ']' : c.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); }).join('');\nif (jugador) { const re = new RegExp('^' + patron + '$', 'i');\n               filtro.$or = [{ 'cazador.nombre': re }, { 'pajaro.nombre': re }]; }\nmsg.api = { desde: r.desde, hasta: r.hasta, rango: r.rango, formato, jugador: jugador || null };\nmsg.payload = [ filtro, { sort: { fecha: formato === 'csv' ? 1 : -1 }, limit: 5000, projection: { _id: 0 } } ];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000006"
+      ],
+      [
+        "a130000000000008"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000006",
+    "type": "mongodb4",
+    "z": "a1300000000000a0",
+    "name": "find partidas (partidas)",
+    "x": 640,
+    "y": 160,
+    "clientNode": "c0501e0000000003",
+    "mode": "collection",
+    "collection": "partidas",
+    "operation": "find",
+    "output": "toArray",
+    "maxTimeMS": "0",
+    "handleDocId": false,
+    "wires": [
+      [
+        "a130000000000007"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000007",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Dar formato (partidas)",
+    "x": 880,
+    "y": 160,
+    "func": "// JSON (por defecto) o CSV descargable (formato=csv)\nconst a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nif (a.formato === 'csv') {\n    const cols = ['fecha', 'partida_id', 'escenario', 'duracion_s', 'duracion_real_s', 'motivo', 'ganador', 'valida',\n                  'cazador', 'puntos_cazador', 'impactos', 'disparos', 'precision_pct',\n                  'pajaro', 'puntos_pajaro', 'vidas_restantes', 'segundos_vivo',\n                  'paquetes_mando_cazador', 'perdidos_mando_cazador', 'paquetes_mando_pajaro', 'perdidos_mando_pajaro'];\n    const g = (o, ...ks) => ks.reduce((x, k) => (x === undefined || x === null ? undefined : x[k]), o);\n    const celda = (v) => { if (v === undefined || v === null) return '';\n        if (v instanceof Date) v = v.toISOString();\n        let s = String(v);\n        if (/^[=+\\-@\\t\\r]/.test(s) && isNaN(Number(s))) s = \"'\" + s;      // evita inyeccion de formulas en Excel\n        return /[\",\\r\\n]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s; };\n    const filas = docs.map((p) => [ p.fecha, p.partida_id, p.escenario, p.duracion_s, p.duracion_real_s, p.motivo, p.ganador, p.valida,\n        g(p, 'cazador', 'nombre'), g(p, 'cazador', 'puntos'), g(p, 'cazador', 'impactos'), g(p, 'cazador', 'disparos'), g(p, 'cazador', 'precision_pct'),\n        g(p, 'pajaro', 'nombre'), g(p, 'pajaro', 'puntos'), g(p, 'pajaro', 'vidas_restantes'), g(p, 'pajaro', 'segundos_vivo'),\n        g(p, 'mandos', 'cazador', 'paquetes'), g(p, 'mandos', 'cazador', 'perdidos'), g(p, 'mandos', 'pajaro', 'paquetes'), g(p, 'mandos', 'pajaro', 'perdidos') ].map(celda).join(','));\n    msg.payload = '﻿' + [cols.join(',')].concat(filas).join('\\r\\n') + '\\r\\n';     // BOM para que Excel lea las tildes\n    msg.headers = { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',\n                    'Content-Disposition': 'attachment; filename=\"partidas_' + a.desde + '_' + a.hasta + '.csv\"' };\n} else {\n    msg.payload = { desde: a.desde, hasta: a.hasta, jugador: a.jugador, total: docs.length, partidas: docs };\n    msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n}\nmsg.statusCode = 200;\nnode.status({ fill: 'green', shape: 'dot', text: a.formato + ': ' + docs.length + ' partidas' });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000008"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000008",
+    "type": "http response",
+    "z": "a1300000000000a0",
+    "name": "Responder /api/partidas",
+    "x": 1100,
+    "y": 160,
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "a130000000000009",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "/api/ranking",
+    "x": 250,
+    "y": 346,
+    "info": "GET /api/ranking?papel=general|cazador|pajaro&limite=10\nMismo criterio que el ranking del dashboard (solo partidas validas): general = victorias y puntos totales; cazador/pajaro = mejor puntuacion en ese papel.",
+    "wires": []
+  },
+  {
+    "id": "a13000000000000a",
+    "type": "http in",
+    "z": "a1300000000000a0",
+    "name": "GET /api/ranking",
+    "x": 130,
+    "y": 380,
+    "url": "/api/ranking",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "a13000000000000b"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000000b",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Validar parametros (ranking)",
+    "x": 370,
+    "y": 380,
+    "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst papel = leer('papel') || 'general';\nif (!['general', 'cazador', 'pajaro'].includes(papel)) throw new Error('papel debe ser general, cazador o pajaro');\nconst limite = entero('limite', 10, 1, 100);\n// Mismo criterio que el ranking del dashboard (flujo \"BD y dashboards\", nodo \"5 consultas\"): solo partidas validas\nconst valida = { $match: { valida: { $ne: false } } };\nlet pipeline;\nif (papel === 'cazador') pipeline = [ valida,\n    { $group: { _id: '$cazador.nombre', mejor: { $max: '$cazador.puntos' }, media: { $avg: '$cazador.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                impactos: { $sum: '$cazador.impactos' }, disparos: { $sum: { $ifNull: ['$cazador.disparos', 0] } } } },\n    { $sort: { mejor: -1 } }, { $limit: limite } ];\nelse if (papel === 'pajaro') pipeline = [ valida,\n    { $group: { _id: '$pajaro.nombre', mejor: { $max: '$pajaro.puntos' }, media: { $avg: '$pajaro.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } }, vivo_medio: { $avg: '$pajaro.segundos_vivo' } } },\n    { $sort: { mejor: -1 } }, { $limit: limite } ];\nelse pipeline = [ valida,\n    { $project: { fecha: 1, ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                             { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n    { $unwind: '$j' },\n    { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                puntos_total: { $sum: '$j.puntos' }, ultima: { $max: '$fecha' } } },\n    { $sort: { victorias: -1, puntos_total: -1 } }, { $limit: limite } ];\nmsg.api = { papel, limite };\nmsg.payload = [pipeline];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000000c"
+      ],
+      [
+        "a13000000000000e"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000000c",
+    "type": "mongodb4",
+    "z": "a1300000000000a0",
+    "name": "aggregate partidas (ranking)",
+    "x": 640,
+    "y": 380,
+    "clientNode": "c0501e0000000003",
+    "mode": "collection",
+    "collection": "partidas",
+    "operation": "aggregate",
+    "output": "toArray",
+    "maxTimeMS": "0",
+    "handleDocId": false,
+    "wires": [
+      [
+        "a13000000000000d"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000000d",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Dar formato (ranking)",
+    "x": 880,
+    "y": 380,
+    "func": "const a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nconst r1 = (x) => (x === null || x === undefined ? null : Math.round(x * 10) / 10);\nconst criterio = { general: 'victorias y, en empate, puntos totales', cazador: 'mejor puntuacion como cazador', pajaro: 'mejor puntuacion como pajaro' }[a.papel];\nconst ranking = docs.map((d, i) => {\n    const o = { posicion: i + 1, jugador: d._id };\n    if (a.papel === 'general') Object.assign(o, { partidas: d.partidas, victorias: d.victorias, puntos_total: d.puntos_total, ultima_partida: d.ultima });\n    else Object.assign(o, { mejor_puntuacion: d.mejor, media_puntos: r1(d.media), partidas: d.partidas, victorias: d.victorias },\n        a.papel === 'cazador' ? { impactos: d.impactos, disparos: d.disparos } : { segundos_vivo_medio: r1(d.vivo_medio) });\n    return o; });\nmsg.payload = { papel: a.papel, criterio, limite: a.limite, total: ranking.length, ranking };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: a.papel + ': ' + ranking.length });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000000e"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000000e",
+    "type": "http response",
+    "z": "a1300000000000a0",
+    "name": "Responder /api/ranking",
+    "x": 1100,
+    "y": 380,
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "a13000000000000f",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "/api/estadisticas",
+    "x": 250,
+    "y": 566,
+    "info": "GET /api/estadisticas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD  (o ?rango=dia|semana|mes|todo)\nUn unico aggregate con $facet: numero de partidas, victorias por papel y media / desviacion tipica / maximo / minimo de los puntos de cada papel y de la precision.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000010",
+    "type": "http in",
+    "z": "a1300000000000a0",
+    "name": "GET /api/estadisticas",
+    "x": 130,
+    "y": 600,
+    "url": "/api/estadisticas",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "a130000000000011"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000011",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Validar parametros (estadisticas)",
+    "x": 370,
+    "y": 600,
+    "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nmsg.api = { desde: r.desde, hasta: r.hasta, rango: r.rango };\nmsg.payload = [[ { $match: { fecha: filtroFecha(r) } },\n    { $facet: {\n        total: [ { $count: 'n' } ],\n        validas: [ { $match: { valida: { $ne: false } } },\n            { $group: { _id: null, partidas: { $sum: 1 },\n                gana_cazador: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                gana_pajaro: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } },\n                puntos_cazador_media: { $avg: '$cazador.puntos' }, puntos_cazador_desv: { $stdDevPop: '$cazador.puntos' },\n                puntos_cazador_max: { $max: '$cazador.puntos' }, puntos_cazador_min: { $min: '$cazador.puntos' },\n                puntos_pajaro_media: { $avg: '$pajaro.puntos' }, puntos_pajaro_desv: { $stdDevPop: '$pajaro.puntos' },\n                puntos_pajaro_max: { $max: '$pajaro.puntos' }, puntos_pajaro_min: { $min: '$pajaro.puntos' },\n                precision_media: { $avg: '$cazador.precision_pct' }, precision_desv: { $stdDevPop: '$cazador.precision_pct' },\n                precision_max: { $max: '$cazador.precision_pct' }, precision_min: { $min: '$cazador.precision_pct' },\n                duracion_media: { $avg: '$duracion_real_s' } } } ] } } ]];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000012"
+      ],
+      [
+        "a130000000000014"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000012",
+    "type": "mongodb4",
+    "z": "a1300000000000a0",
+    "name": "aggregate partidas (estadisticas)",
+    "x": 640,
+    "y": 600,
+    "clientNode": "c0501e0000000003",
+    "mode": "collection",
+    "collection": "partidas",
+    "operation": "aggregate",
+    "output": "toArray",
+    "maxTimeMS": "0",
+    "handleDocId": false,
+    "wires": [
+      [
+        "a130000000000013"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000013",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Dar formato (estadisticas)",
+    "x": 880,
+    "y": 600,
+    "func": "const a = msg.api, res = (Array.isArray(msg.payload) && msg.payload[0]) || {};\nconst total = (res.total && res.total[0] && res.total[0].n) || 0;\nconst s = (res.validas && res.validas[0]) || null;\nconst r2 = (x) => (x === null || x === undefined ? null : Math.round(x * 100) / 100);\nconst bloque = (p) => s ? { media: r2(s[p + '_media']), desviacion_tipica: r2(s[p + '_desv']), maximo: s[p + '_max'], minimo: s[p + '_min'] }\n                        : { media: null, desviacion_tipica: null, maximo: null, minimo: null };\nmsg.payload = { desde: a.desde, hasta: a.hasta, partidas_totales: total, partidas_validas: s ? s.partidas : 0,\n    victorias: { cazador: s ? s.gana_cazador : 0, pajaro: s ? s.gana_pajaro : 0 },\n    puntos_cazador: bloque('puntos_cazador'), puntos_pajaro: bloque('puntos_pajaro'), precision_pct: bloque('precision'),\n    duracion_media_s: s ? r2(s.duracion_media) : null,\n    nota: 'Estadisticas sobre partidas validas; desviacion tipica poblacional' };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: (s ? s.partidas : 0) + ' partidas' });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000014"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000014",
+    "type": "http response",
+    "z": "a1300000000000a0",
+    "name": "Responder /api/estadisticas",
+    "x": 1100,
+    "y": 600,
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "a130000000000015",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "/api/log",
+    "x": 250,
+    "y": 786,
+    "info": "GET /api/log?desde&hasta  (o ?rango=...)&limite=100&tipo=<opcional>\nUltimos eventos de la coleccion log_eventos (mas recientes primero). limite entre 1 y 1000.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000016",
+    "type": "http in",
+    "z": "a1300000000000a0",
+    "name": "GET /api/log",
+    "x": 130,
+    "y": 820,
+    "url": "/api/log",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "a130000000000017"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000017",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Validar parametros (log)",
+    "x": 370,
+    "y": 820,
+    "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nconst limite = entero('limite', 100, 1, 1000);\nconst tipo = leer('tipo');\nif (tipo !== undefined && !/^[a-z_]{1,40}$/.test(tipo)) throw new Error('tipo debe ser un nombre de evento (letras minusculas y _)');\nconst filtro = { fecha: filtroFecha(r) };\nif (tipo) filtro.tipo = tipo;\nmsg.api = { desde: r.desde, hasta: r.hasta, limite, tipo: tipo || null };\nmsg.payload = [ filtro, { sort: { fecha: -1 }, limit: limite, projection: { _id: 0 } } ];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000018"
+      ],
+      [
+        "a13000000000001a"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000018",
+    "type": "mongodb4",
+    "z": "a1300000000000a0",
+    "name": "find log_eventos (log)",
+    "x": 640,
+    "y": 820,
+    "clientNode": "c0501e0000000003",
+    "mode": "collection",
+    "collection": "log_eventos",
+    "operation": "find",
+    "output": "toArray",
+    "maxTimeMS": "0",
+    "handleDocId": false,
+    "wires": [
+      [
+        "a130000000000019"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000019",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Dar formato (log)",
+    "x": 880,
+    "y": 820,
+    "func": "const a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nmsg.payload = { desde: a.desde, hasta: a.hasta, limite: a.limite, tipo: a.tipo, total: docs.length, eventos: docs };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: docs.length + ' eventos' });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000001a"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000001a",
+    "type": "http response",
+    "z": "a1300000000000a0",
+    "name": "Responder /api/log",
+    "x": 1100,
+    "y": 820,
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "a13000000000001b",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "Si MongoDB falla -> 503",
+    "x": 250,
+    "y": 930,
+    "info": "El nodo catch recoge los errores de los 4 nodos mongodb4 (BD caida, consulta rechazada...) y responde 503 con JSON {\"error\":...}.",
+    "wires": []
+  },
+  {
+    "id": "a13000000000001c",
+    "type": "catch",
+    "z": "a1300000000000a0",
+    "name": "Error de MongoDB",
+    "x": 130,
+    "y": 970,
+    "scope": [
+      "a130000000000006",
+      "a13000000000000c",
+      "a130000000000012",
+      "a130000000000018"
+    ],
+    "uncaught": false,
+    "wires": [
+      [
+        "a13000000000001d"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000001d",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Preparar 503",
+    "x": 370,
+    "y": 970,
+    "func": "node.warn('MongoDB: ' + (msg.error && msg.error.message));\nif (!msg.res) return null;                       // si no viene de una peticion HTTP, no hay a quien responder\nmsg.statusCode = 503;\nmsg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = { error: 'Base de datos no disponible, vuelve a intentarlo en unos segundos' };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000001e"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000001e",
+    "type": "http response",
+    "z": "a1300000000000a0",
+    "name": "Responder 503",
+    "x": 640,
+    "y": 970,
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "a13000000000001f",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "BLOQUE B - Node-RED CONSUME la API REST de la consola (GET /api/estado cada 10 s)",
+    "x": 330,
+    "y": 1080,
+    "info": "La consola ESP32 sirve http://<ip>/api/estado (JSON con fase, version, RSSI, heap, mandos...).\nLa IP NO va fija: la consola la publica por MQTT (II16/juego/conexion, II16/juego/estado y Wifi.IP de II16/<CHIPID>/datos) y se guarda en el contexto de flujo \"consola_ip\".\nSi todavia no se conoce, se usa la IP por defecto del nodo \"Preparar peticion\" (constante IP_POR_DEFECTO).\nTimeout de 3 s: si la consola no responde, el dashboard muestra \"sin respuesta\" y no se rompe nada.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000020",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "1) Aprender la IP de la consola por MQTT",
+    "x": 330,
+    "y": 1122,
+    "info": "Tres suscripciones al broker de la consola (las mismas que usa el flujo principal). Se guarda la ultima IP valida en flow.consola_ip.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000021",
+    "type": "mqtt in",
+    "z": "a1300000000000a0",
+    "name": "II16/juego/conexion",
+    "x": 160,
+    "y": 1170,
+    "topic": "II16/juego/conexion",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "c0501e0000000002",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "wires": [
+      [
+        "a130000000000024"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000022",
+    "type": "mqtt in",
+    "z": "a1300000000000a0",
+    "name": "II16/juego/estado",
+    "x": 160,
+    "y": 1220,
+    "topic": "II16/juego/estado",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "c0501e0000000002",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "wires": [
+      [
+        "a130000000000024"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000023",
+    "type": "mqtt in",
+    "z": "a1300000000000a0",
+    "name": "II16/+/datos",
+    "x": 160,
+    "y": 1270,
+    "topic": "II16/+/datos",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "c0501e0000000002",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "wires": [
+      [
+        "a130000000000024"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000024",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Guardar IP de la consola",
+    "x": 420,
+    "y": 1220,
+    "func": "// Busca la IP en el mensaje: ip / IP (conexion y estado) o Wifi.IP (datos de la consola)\nconst d = msg.payload;\nif (!d || typeof d !== 'object') return null;\nif (d.online === false) return null;                          // LWT: no trae IP\nconst ip = d.ip || d.IP || (d.Wifi && d.Wifi.IP);\nif (typeof ip !== 'string' || !/^(\\d{1,3}\\.){3}\\d{1,3}$/.test(ip) || ip === '0.0.0.0') return null;\nif (flow.get('consola_ip') !== ip) {\n    flow.set('consola_ip', ip);\n    node.status({ fill: 'green', shape: 'dot', text: 'IP de la consola: ' + ip });\n}\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": []
+  },
+  {
+    "id": "a130000000000025",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "2) Pedir /api/estado cada 10 s",
+    "x": 330,
+    "y": 1345,
+    "info": "inject (cada 10 s y 3 s tras desplegar) -> prepara la URL -> http request GET con timeout de 3 s -> interpreta la respuesta -> tarjeta del dashboard. El boton \"Leer ahora\" de la tarjeta tambien lanza la lectura.",
+    "wires": []
+  },
+  {
+    "id": "a130000000000026",
+    "type": "inject",
+    "z": "a1300000000000a0",
+    "name": "Cada 10 s",
+    "x": 150,
+    "y": 1390,
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "lectura",
+    "wires": [
+      [
+        "a130000000000027"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000027",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Preparar peticion",
+    "x": 380,
+    "y": 1390,
+    "func": "// IP de la consola: la que ha publicado por MQTT; si no se conoce, la de por defecto (configurable aqui)\nconst IP_POR_DEFECTO = '192.168.150.152';\nconst ip = flow.get('consola_ip') || IP_POR_DEFECTO;\nmsg.consola_ip = ip;\nmsg.ip_origen = flow.get('consola_ip') ? 'MQTT' : 'por defecto';\nmsg.url = 'http://' + ip + '/api/estado';\nmsg.requestTimeout = 3000;                       // timeout corto: 3 s\ndelete msg.payload;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a130000000000028"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000028",
+    "type": "http request",
+    "z": "a1300000000000a0",
+    "name": "GET /api/estado de la consola",
+    "x": 620,
+    "y": 1390,
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "wires": [
+      [
+        "a130000000000029"
+      ]
+    ]
+  },
+  {
+    "id": "a130000000000029",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Interpretar respuesta",
+    "x": 870,
+    "y": 1390,
+    "func": "// Respuesta del http request -> estado para el dashboard\nconst d = msg.payload;\nlet est;\nif (msg.statusCode === 200 && d && typeof d === 'object' && d.consola) {\n    est = { ok: true, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(), estado: d };\n    flow.set('estado_rest_ok', est);\n    node.status({ fill: 'green', shape: 'dot', text: d.fase + ' - v' + d.version + ' - ' + d.rssi + ' dBm' });\n} else {\n    est = { ok: false, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(),\n            motivo: (typeof msg.statusCode === 'number' ? 'HTTP ' + msg.statusCode + ' (respuesta no valida)' : 'sin respuesta (' + msg.statusCode + ')'), ultimo: flow.get('estado_rest_ok') || null };\n    node.status({ fill: 'yellow', shape: 'ring', text: 'respuesta no valida' });\n}\nreturn { topic: 'estado_rest', payload: est };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000002c"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000002a",
+    "type": "catch",
+    "z": "a1300000000000a0",
+    "name": "Sin respuesta (timeout / red)",
+    "x": 380,
+    "y": 1460,
+    "scope": [
+      "a130000000000028"
+    ],
+    "uncaught": false,
+    "wires": [
+      [
+        "a13000000000002b"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000002b",
+    "type": "function",
+    "z": "a1300000000000a0",
+    "name": "Marcar \"sin respuesta\"",
+    "x": 620,
+    "y": 1460,
+    "func": "// Timeout, conexion rechazada, consola apagada...: no se rompe nada, solo se avisa en el dashboard\nconst e = msg.error || {};\nconst est = { ok: false, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(),\n              motivo: 'sin respuesta (' + (e.message || msg.payload || 'error') + ')', ultimo: flow.get('estado_rest_ok') || null };\nnode.status({ fill: 'red', shape: 'ring', text: 'sin respuesta de ' + msg.consola_ip });\nreturn { topic: 'estado_rest', payload: est };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "a13000000000002c"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000002c",
+    "type": "ui-template",
+    "z": "a1300000000000a0",
+    "name": "Tarjeta: estado de la consola (REST)",
+    "x": 1130,
+    "y": 1420,
+    "group": "a1300000000000b1",
+    "page": "",
+    "ui": "",
+    "order": 1,
+    "width": "0",
+    "height": "0",
+    "head": "",
+    "format": "<template>\n  <v-card variant=\"outlined\" class=\"pa-4\">\n    <div class=\"d-flex align-center mb-2\">\n      <span class=\"text-h6\">Consola leída por REST</span>\n      <v-spacer></v-spacer>\n      <v-chip v-if=\"!e\" size=\"small\">esperando la primera lectura…</v-chip>\n      <v-chip v-else-if=\"e.ok\" color=\"success\" size=\"small\">respondiendo</v-chip>\n      <v-chip v-else color=\"error\" size=\"small\">sin respuesta</v-chip>\n    </div>\n    <div class=\"text-caption mb-3\" v-if=\"e\">GET http://{{ e.ip }}/api/estado · IP por {{ e.origen_ip }} · última lectura {{ hora(e.hora) }}</div>\n    <div v-if=\"e && !e.ok\" class=\"text-body-2 mb-2\">\n      <b>{{ e.motivo }}</b>\n      <span v-if=\"e.ultimo\"> · último dato bueno de las {{ hora(e.ultimo.hora) }}</span>\n    </div>\n    <table class=\"rest-tabla\" v-if=\"s\">\n      <tbody>\n        <tr><td>Consola</td><td>{{ s.consola }} (versión {{ s.version }})</td></tr>\n        <tr><td>Fase de la partida</td><td><b>{{ s.fase }}</b> · quedan {{ s.restante_s }} s</td></tr>\n        <tr><td>Jugadores</td><td>🎯 {{ s.cazador }} ({{ s.puntos_cazador }}) · 🐦 {{ s.pajaro }} ({{ s.puntos_pajaro }}) · {{ s.escenario }}</td></tr>\n        <tr><td>Mando cazador</td><td>{{ mando(s.mandos && s.mandos.cazador) }}</td></tr>\n        <tr><td>Mando pájaro</td><td>{{ mando(s.mandos && s.mandos.pajaro) }}</td></tr>\n        <tr><td>WiFi (RSSI)</td><td>{{ s.rssi }} dBm</td></tr>\n        <tr><td>Memoria libre (heap)</td><td>{{ Math.round(s.heap / 1024) }} kB</td></tr>\n        <tr><td>Encendida desde hace</td><td>{{ uptime(s.uptime_s) }}</td></tr>\n        <tr><td>FOTA · navegadores</td><td>{{ s.fota }} · {{ s.navegadores }}</td></tr>\n      </tbody>\n    </table>\n    <div class=\"mt-3 d-flex align-center\" style=\"gap:8px\">\n      <v-btn size=\"small\" variant=\"tonal\" color=\"primary\" @click=\"send({ topic: 'lectura' })\">Leer ahora</v-btn>\n      <a v-if=\"s\" :href=\"s.url\" target=\"_blank\" class=\"text-caption\">abrir la consola</a>\n    </div>\n  </v-card>\n</template>\n\n<script>\nexport default {\n  data() { return { e: null }; },\n  computed: { s() { const e = this.e; return e ? (e.ok ? e.estado : (e.ultimo && e.ultimo.estado)) : null; } },\n  watch: { msg(m) { this.recibir(m); } },\n  mounted() {\n    this.$socket.on('msg-input:' + this.id, this.recibir);\n    if (this.msg) this.recibir(this.msg);\n  },\n  unmounted() { this.$socket.off('msg-input:' + this.id, this.recibir); },\n  methods: {\n    recibir(m) { if (m && m.topic === 'estado_rest' && m.payload) this.e = m.payload; },\n    hora(t) { return t ? new Date(t).toLocaleTimeString('es-ES') : ''; },\n    mando(m) { return m ? (m.conectado ? 'conectado' : 'desconectado') + ' · versión ' + m.version + ' · ' + m.id + (m.virtual ? ' (virtual)' : '') : '—'; },\n    uptime(s) { s = s || 0; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + ' h ' : '') + m + ' min ' + (s % 60) + ' s'; }\n  }\n};\n</script>\n<style>\n.rest-tabla { width: 100%; border-collapse: collapse; font-size: 0.9rem; }\n.rest-tabla td, .rest-tabla th { padding: 4px 8px; border-bottom: 1px solid rgba(128,128,128,.25); text-align: left; vertical-align: top; }\n.rest-tabla td:first-child { font-weight: 600; white-space: nowrap; }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "wires": [
+      [
+        "a130000000000027"
+      ]
+    ]
+  },
+  {
+    "id": "a13000000000002d",
+    "type": "ui-template",
+    "z": "a1300000000000a0",
+    "name": "Descarga CSV y estadisticas (REST)",
+    "x": 1130,
+    "y": 1500,
+    "group": "a1300000000000b2",
+    "page": "",
+    "ui": "",
+    "order": 1,
+    "width": "0",
+    "height": "0",
+    "head": "",
+    "format": "<template>\n  <v-card variant=\"outlined\" class=\"pa-4\">\n    <div class=\"text-h6 mb-2\">Partidas por la API REST de Node-RED</div>\n    <div class=\"text-caption mb-2\">Elige el rango y descarga las partidas guardadas en MongoDB (GET /api/partidas).</div>\n    <v-btn-toggle v-model=\"rango\" mandatory density=\"compact\" color=\"primary\" class=\"mb-3\">\n      <v-btn v-for=\"r in rangos\" :key=\"r.v\" :value=\"r.v\" size=\"small\">{{ r.t }}</v-btn>\n    </v-btn-toggle>\n    <div class=\"d-flex flex-wrap mb-4\" style=\"gap:8px\">\n      <v-btn size=\"small\" color=\"primary\" :href=\"url('csv')\" download>⬇ Descargar CSV</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" :href=\"url('json')\" target=\"_blank\">Ver JSON</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" href=\"/api/ranking?papel=general\" target=\"_blank\">Ranking JSON</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" :href=\"'/api/log?rango=' + rango + '&limite=100'\" target=\"_blank\">Log JSON</v-btn>\n    </div>\n    <div class=\"d-flex align-center mb-1\">\n      <span class=\"text-subtitle-1 font-weight-bold\">Estadísticas ({{ rango }})</span>\n      <v-spacer></v-spacer>\n      <span class=\"text-caption\">{{ est ? est.desde + ' → ' + est.hasta : '' }}</span>\n    </div>\n    <div v-if=\"error\" class=\"text-error text-body-2\">{{ error }}</div>\n    <template v-if=\"est\">\n      <div class=\"text-body-2 mb-2\">\n        {{ est.partidas_validas }} partidas válidas ({{ est.partidas_totales }} en total) ·\n        gana el cazador {{ est.victorias.cazador }} · gana el pájaro {{ est.victorias.pajaro }} ·\n        duración media {{ est.duracion_media_s === null ? '—' : est.duracion_media_s + ' s' }}\n      </div>\n      <table class=\"rest-tabla\">\n        <thead><tr><th>Magnitud</th><th>Media</th><th>Desv. típica</th><th>Máximo</th><th>Mínimo</th></tr></thead>\n        <tbody>\n          <tr v-for=\"f in filas\" :key=\"f.t\"><td>{{ f.t }}</td><td>{{ v(f.d.media) }}</td><td>{{ v(f.d.desviacion_tipica) }}</td><td>{{ v(f.d.maximo) }}</td><td>{{ v(f.d.minimo) }}</td></tr>\n        </tbody>\n      </table>\n    </template>\n  </v-card>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { rango: 'semana', est: null, error: '',\n             rangos: [ { v: 'dia', t: 'Hoy' }, { v: 'semana', t: 'Semana' }, { v: 'mes', t: 'Mes' }, { v: 'todo', t: 'Todo' } ] };\n  },\n  computed: {\n    filas() { const e = this.est; return e ? [ { t: 'Puntos cazador', d: e.puntos_cazador }, { t: 'Puntos pájaro', d: e.puntos_pajaro }, { t: 'Precisión (%)', d: e.precision_pct } ] : []; }\n  },\n  watch: { rango() { this.cargar(); } },\n  mounted() { this.cargar(); },\n  methods: {\n    url(f) { return '/api/partidas?rango=' + this.rango + '&formato=' + f; },\n    v(x) { return x === null || x === undefined ? '—' : x; },\n    async cargar() {\n      this.error = '';\n      try {\n        const r = await fetch('/api/estadisticas?rango=' + this.rango);       // la propia API REST de Node-RED\n        if (!r.ok) throw new Error('HTTP ' + r.status);\n        this.est = await r.json();\n      } catch (e) { this.error = 'No se pudieron leer las estadísticas: ' + e.message; }\n    }\n  }\n};\n</script>\n<style>\n.rest-tabla { width: 100%; border-collapse: collapse; font-size: 0.9rem; }\n.rest-tabla td, .rest-tabla th { padding: 4px 8px; border-bottom: 1px solid rgba(128,128,128,.25); text-align: left; vertical-align: top; }\n.rest-tabla td:first-child { font-weight: 600; white-space: nowrap; }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "wires": []
+  },
+  {
+    "id": "a13000000000002e",
+    "type": "comment",
+    "z": "a1300000000000a0",
+    "name": "3) Dashboard \"API REST\" (/dashboard/api-rest)",
+    "x": 1130,
+    "y": 1345,
+    "info": "Tarjeta con el estado leido por REST y, en la misma pagina, descarga de CSV con selector de rango y tabla de estadisticas (que se pide a /api/estadisticas).",
+    "wires": []
+  }
+]

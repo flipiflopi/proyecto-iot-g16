@@ -156,7 +156,19 @@ namespace {
 }
 
 namespace Fota {
-  void iniciar(void (*fn)(const char *)) { publicarFn = fn; }
+#if FOTA_PERIODO_MIN > 0
+  // Callback del temporizador (tarea "Tmr Svc"): NO hace HTTP, solo avisa a loop()
+  static void cbPeriodica(TimerHandle_t) { Rtos::avisar(EV_FOTA_PERIODICA); }
+#endif
+
+  void iniciar(void (*fn)(const char *)) {
+    publicarFn = fn;
+#if FOTA_PERIODO_MIN > 0
+    // Temporizador software periódico: cada FOTA_PERIODO_MIN minutos pide la comprobación
+    TimerHandle_t t = xTimerCreate("fota", pdMS_TO_TICKS(FOTA_PERIODO_MIN * 60000UL), pdTRUE, nullptr, cbPeriodica);
+    if (t) xTimerStart(t, 0);
+#endif
+  }
 
   const char *pedir(const char *o, bool mandos, bool jugando) {
     if (!strlen(FOTA_URL)) return "sin FOTA_URL en secrets.h";
@@ -171,9 +183,8 @@ namespace Fota {
     return nullptr;
   }
 
-  void bucle(bool jugando, bool mqttOk) {
+  void bucle(bool jugando, bool mqttOk, EventBits_t ev) {
     static bool avisoHecho = false, arranqueHecho = false;
-    static uint32_t tPeriodica = millis();
     uint32_t ahora = millis();
 
     // Al volver de una actualización: decirlo una vez que haya MQTT
@@ -194,10 +205,8 @@ namespace Fota {
 #if FOTA_AL_ARRANCAR
     if (avisoHecho && !arranqueHecho) { arranqueHecho = true; pedir("arranque", false, jugando); }
 #endif
-#if FOTA_PERIODO_MIN > 0
-    if (ahora - tPeriodica >= FOTA_PERIODO_MIN * 60000UL) { tPeriodica = ahora; pedir("periodica", true, jugando); }
-#endif
-    (void)tPeriodica;
+    // FOTA periódica: la despierta el temporizador (EV_FOTA_PERIODICA), ya no se compara millis()
+    if (ev & EV_FOTA_PERIODICA) pedir("periodica", true, jugando);
 
     if (pedida && estado == INACTIVA) empezar(jugando);
     else if (estado == MANDOS) vigilarMandos(jugando);

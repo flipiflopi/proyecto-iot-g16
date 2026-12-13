@@ -53,6 +53,8 @@
 #define RESULTADOS_PENDIENTES 4      // partidas sin confirmar que se guardan en flash
 
 #define DATOS_PERIODO_S       300    // "datos" de cada placa cada N s (lo cambia GRUPO/<id>/config {"envia":N})
+#define NODOS_VIGILAR_MS      250    // temporizador que revisa si un mando se ha caído / vuelto (RTOS)
+#define LIMPIAR_WEB_MS        1000   // temporizador que cierra WebSockets muertos (RTOS)
 #define NODO_PERDIDO_MS       3000   // sin paquetes de un mando -> su conexion pasa a online:false
 
 // ---------- Cazador: recarga y mira ----------

@@ -17,6 +17,8 @@
              órdenes)                                         Node-RED (PC): dashboard + MongoDB + Telegram
 ```
 
+**Etapa 13:** Node-RED ofrece además una **API REST** (`/api/partidas`, `/api/ranking`, `/api/estadisticas`, `/api/log`) sobre MongoDB y consume la `/api/estado` de la consola; el bot de Telegram usa **Groq** (API REST externa con un LLM) para entender frases en lenguaje natural. Ver [etapa13](etapa13-api-rest-y-temporizadores/GUIA.md).
+
 Todo sobre **la misma WiFi**: un **router propio o el hotspot de un móvil** (2,4 GHz, WPA2-Personal).
 El PC con el navegador y Node-RED se conecta a esa misma WiFi.
 

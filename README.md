@@ -20,7 +20,7 @@ Todo en la misma WiFi de 2,4 GHz (hotspot del móvil o router propio). Detalle y
 
 ## Estado (13/12/2026)
 Todo el software está hecho. El 12/12 se probó en casa con **las 3 placas reales**: partidas completas con cazador y pájaro (0 paquetes perdidos), vibraciones, guardado en MongoDB y **FOTA de las 3 placas por WiFi**.
-El 13/12, **Telegram con las placas** (también `/actualizar`). Falta: las pruebas de robustez y la defensa: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
+El 13/12, **Telegram con las placas** (también `/actualizar`), los **temporizadores FreeRTOS**, la **API REST** de Node-RED y el **bot con IA** (lenguaje natural). Falta: las pruebas de robustez y la defensa: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
 
 | Etapa | Estado |
 |---|---|
@@ -36,6 +36,7 @@ El 13/12, **Telegram con las placas** (también `/actualizar`). Falta: las prueb
 | 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ✅ diseño 3D (OpenSCAD + STL) · ⬜ imprimir y montar |
 | 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 10/12: consola + cazador + Node-RED/MongoDB · 12-13/12: las 3 placas, vibraciones, FOTA y Telegram · ⬜ robustez (G) y demo (I) |
 | 12 · [Memoria y defensa](Plan/etapa12-memoria-y-defensa/GUIA.md) | 🟡 [memoria](Plan/etapa12-memoria-y-defensa/MEMORIA.md), [manual](Plan/etapa12-memoria-y-defensa/MANUAL-USUARIO.md) y presentación en borrador; faltan los datos con placas |
+| 13 · [API REST, temporizadores y bot con IA](Plan/etapa13-api-rest-y-temporizadores/GUIA.md) | ✅ temporizadores FreeRTOS probados en placa (13/12) · ✅ API REST probada con curl y dashboard · ✅ bot de Telegram con IA (Groq) probado con Telegram real |
 
 Plan completo: [Plan/Plan.md](Plan/Plan.md) · Contrato MQTT y protocolo ESP-NOW: [Plan/CONTRATO-MQTT.md](Plan/CONTRATO-MQTT.md)
 
@@ -45,6 +46,7 @@ Plan completo: [Plan/Plan.md](Plan/Plan.md) · Contrato MQTT y protocolo ESP-NOW
 | Firmware de la consola | [`Plan/etapa06-juego-web/Consola/`](Plan/etapa06-juego-web/Consola/) (`config.h` es lo único que se toca para otro equipo) |
 | Firmware de los mandos | [`Plan/etapa06-juego-web/MandoConsola/`](Plan/etapa06-juego-web/MandoConsola/) (`ID_MANDO 1` cazador, `2` pájaro) |
 | Flujo de Node-RED para importar | [`Plan/etapa07-base-de-datos/nodered/flujo_consola.json`](Plan/etapa07-base-de-datos/nodered/flujo_consola.json) |
+| API REST, temporizadores FreeRTOS y bot con IA | [`Plan/etapa13-api-rest-y-temporizadores/`](Plan/etapa13-api-rest-y-temporizadores/GUIA.md) |
 | Consola simulada (probar sin placas) | [`Plan/etapa07-base-de-datos/nodered/simulador_consola.py`](Plan/etapa07-base-de-datos/nodered/simulador_consola.py) |
 | Preparar una versión para la FOTA | [`Plan/etapa09-fota/servidor/preparar_version.py`](Plan/etapa09-fota/servidor/preparar_version.py) |
 | Memoria en PDF | `python Plan/etapa12-memoria-y-defensa/generar_pdf.py` |

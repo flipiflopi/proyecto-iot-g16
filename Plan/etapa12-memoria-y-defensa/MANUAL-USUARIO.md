@@ -78,6 +78,7 @@ Abrid `http://<IP de la consola>/?virtual=1` y jugad con el ratón o el teclado.
   - Ficha de cada jugador.
   - Se actualiza solo al acabar cada partida.
 - **Telegram:** `/ranking`, `/ranking cazador`, `/ranking pajaro`, `/ultimas`.
+- **Página «API REST»** (`/dashboard/api-rest`, menú ☰ → API REST): estado de la consola leído por REST y, en la tarjeta «Partidas por la API REST», elegir **Hoy / Semana / Mes / Todo** y pulsar **⬇ Descargar CSV** para abrir las partidas en Excel. También se puede consultar directamente, por ejemplo `http://localhost:1880/api/ranking` o `/api/partidas?jugador=ivan` (sin importar mayúsculas ni tildes).
 
 Todas las partidas se guardan en MongoDB. Si la red falla, la consola guarda la partida y la envía cuando vuelve: no se pierde.
 
@@ -97,6 +98,13 @@ Todas las partidas se guardan en MongoDB. Si la red falla, la consola guarda la 
 | `/actualizar` 🔒 | Actualizar el firmware de las 3 placas |
 
 🔒 = solo los chatId autorizados. El **canal** publica los resultados, los récords, si la consola o un mando se desconecta y las actualizaciones.
+
+### Hablar con el bot en lenguaje natural
+Además de los comandos, se le puede escribir con frases normales (hace falta la clave de Groq en Node-RED):
+- «¿cómo va la consola?», «haz que vibre el pájaro tres veces», «pon el led del cazador en rojo» y luego «y ahora apágalo» (se acuerda de la conversación).
+- «¿cuál es la puntuación de Iván en las últimas partidas?» o «¿quién ganó la última partida?» (consulta la base de datos).
+- Las órdenes que controlan la consola siguen limitadas a los chatId autorizados 🔒.
+- `/olvidar` borra la conversación y empieza de cero. Si el bot no entiende, usad `/ayuda`.
 
 ## 6. Actualizar el firmware (FOTA)
 - **Cómo lanzarla:** `/actualizar` en Telegram, o **mantener el BOOT de la consola 2 s**.

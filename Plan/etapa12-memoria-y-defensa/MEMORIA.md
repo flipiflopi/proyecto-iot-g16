@@ -22,9 +22,10 @@ El objetivo no es solo el juego: es montar un **sistema IoT completo** con lo qu
 - **Pasarela a la nube por MQTT** con los topics obligatorios del grupo.
 - **Base de datos:** MongoDB.
 - **Paneles de control:** Node-RED Dashboard.
-- **Bot y canal de Telegram.**
+- **Bot y canal de Telegram**, con un modo de lenguaje natural mediante un LLM.
 - **Actualización remota del firmware:** FOTA.
-- **Firmware multitarea:** FreeRTOS, con técnicas de robustez.
+- **API REST:** Node-RED ofrece una API sobre MongoDB y consume la de la consola.
+- **Firmware multitarea:** FreeRTOS (tareas, colas, mutex, temporizadores y grupos de eventos), con técnicas de robustez.
 
 Una decisión de diseño guía todo el proyecto: **la ESP32 base es la "consola"**.
 - La consola tiene el juego en su memoria: reglas, tiempo, impactos y puntos.
@@ -77,6 +78,20 @@ flowchart LR
 - El juego sigue aunque se caiga Node-RED o la WiFi: los mandos van por ESP-NOW y el resultado se guarda en flash.
 - El PC puede ser cualquiera. La prueba 09 de la etapa 2 demostró que una ESP32-C3 aguanta ESP-NOW, el servidor web y MQTT a la vez.
 
+### Tecnologías de la asignatura y dónde se usan
+| Tecnología | Dónde / cómo se usa |
+|---|---|
+| Arduino / ESP32-C3 | Firmware de la consola y los mandos: `Plan/etapa06-juego-web/Consola/`, `MandoConsola/` |
+| FreeRTOS | Tareas, colas, mutex, **temporizadores software y `EventGroup`**: `Consola/Consola.ino`, `Consola/rtos.h/.cpp` (apartado 4.1) |
+| ESP-NOW | Mandos ↔ consola: `protocolo.h`, `mandos.cpp` (apartado 4.3) |
+| MQTT | Consola ↔ Node-RED, topics `II16/...`: `red.cpp`, `nodos.cpp`, `Plan/CONTRATO-MQTT.md` (apartado 4.4) |
+| JSON | Configuración, estado, resultados y respuestas de la API: `registro.cpp`, nodos de Node-RED |
+| Node-RED | Dashboards y lógica: `Plan/etapa07-base-de-datos/nodered/flujo_consola.json` (apartado 4.5) |
+| MongoDB | Partidas, log, jugadores y configuración (apartado 4.5) |
+| API REST | Node-RED ofrece `/api/partidas`, `/api/ranking`, `/api/estadisticas`, `/api/log`, consume `/api/estado` de la consola y llama a la API de Groq: `Plan/etapa13-api-rest-y-temporizadores/API-REST.md` |
+| FOTA | Actualización por WiFi de las 3 placas: `fota.cpp`, `Plan/etapa09-fota/` (apartado 4.7) |
+| Telegram | Bot, canal y bot con IA: pestaña «Consola II16 - Telegram» (apartado 4.6) |
+
 ## 3. Diseño hardware
 
 ### 3.1 Componentes
@@ -123,6 +138,7 @@ Cada módulo está en su archivo y se puede cambiar por separado.
 | `web.h/.cpp`, `pagina.h` | Servidor web asíncrono, WebSocket `/ws`, API `/api/estado` y `/api/config`, y la página |
 | `nodos.h/.cpp` | Topics obligatorios de las 3 placas (`II16/<CHIPID>/...`) |
 | `fota.h/.cpp` | Actualización por WiFi de la consola y los mandos |
+| `rtos.h/.cpp` | Temporizadores software y grupo de eventos de FreeRTOS (apartado «Tareas de FreeRTOS») |
 
 #### Tareas de FreeRTOS
 | Tarea | Prioridad | Periodo | Hace |
@@ -139,6 +155,11 @@ Cada módulo está en su archivo y se puede cambiar por separado.
   - `colaSalida` (juego → `loop`: eventos, cambios de mando, resultado).
 - **Secciones críticas** (`portMUX`) para la "foto" del estado que lee `loop()` y para los datos de cada mando.
 - Los **callbacks** de ESP-NOW solo copian y salen; el trabajo se hace en las tareas.
+
+**Temporizadores software y grupo de eventos** (etapa 13, [TEMPORIZADORES.md](../etapa13-api-rest-y-temporizadores/TEMPORIZADORES.md)). Las acciones periódicas (publicar el estado cada 1 s jugando o 5 s en reposo, publicar los `datos` de cada placa cada `envia` segundos, reenviar los resultados sin confirmar cada 5 s, comprobar la FOTA y vigilar los mandos) ya no comparan `millis()` en `loop()`, sino que usan temporizadores `xTimerCreate` de auto-recarga cuyo periodo se cambia con `xTimerChangePeriod` (por ejemplo al empezar o parar una partida, o al llegar `envia` por MQTT).
+- Los callbacks corren en la tarea de servicio de temporizadores y no pueden bloquearse: solo ponen un bit en un **`EventGroup`** (`EV_PUBLICAR_ESTADO`, `EV_DATOS_*`...).
+- `loop()` espera con `xEventGroupWaitBits` y es quien hace la publicación MQTT.
+- Probado en placa el 13/12 (consola v5): al iniciar una partida sale `[RTOS] Temporizador de estado: ahora cada 1 s` y al parar vuelve a 5 s.
 
 #### Lógica del juego (`juego.cpp`)
 - **Fases y mundo:**
@@ -219,7 +240,7 @@ Todos llevan un número mágico (`0x1A7E2026`) para ignorar los paquetes de otro
 - Si la consola se cae, Node-RED marca también como desconectados sus mandos.
 
 ### 4.5 Node-RED y MongoDB (`Plan/etapa07-base-de-datos/nodered/`)
-El flujo `flujo_consola.json` tiene dos pestañas.
+El flujo `flujo_consola.json` tiene tres pestañas.
 
 **Pestaña de la base de datos y los dashboards** (Dashboard 2.0 + `node-red-contrib-mongodb4`):
 - **Colecciones:**
@@ -244,6 +265,11 @@ El flujo `flujo_consola.json` tiene dos pestañas.
 
 **Pestaña de Telegram** (`node-red-contrib-telegrambot`): apartado 4.6.
 
+**Pestaña «Consola II16 - API REST»** ([API-REST.md](../etapa13-api-rest-y-temporizadores/API-REST.md)): la API REST se usa en los dos sentidos.
+- **Node-RED como servidor** (`http in` / `http response`): `GET /api/partidas` (filtros por fechas y jugador, sin distinguir mayúsculas ni tildes; JSON o CSV descargable), `/api/ranking`, `/api/estadisticas` y `/api/log`. Validan los parámetros (400 en JSON) y responden 503 si MongoDB no está disponible.
+- **Node-RED como cliente:** cada 10 s hace `GET /api/estado` a la consola (timeout de 3 s) y lo pinta en el dashboard `/dashboard/api-rest`; la IP no está fija, se aprende de los mensajes MQTT de la propia consola, y si no responde se muestra «sin respuesta» sin romper el flujo.
+- MQTT sirve para los eventos en tiempo real y REST para las consultas bajo demanda: se complementan.
+
 El flujo se genera con `fuente/generar.py` a partir de plantillas, así que se puede regenerar para otro grupo cambiando el prefijo.
 
 ### 4.6 Telegram
@@ -260,6 +286,12 @@ El flujo se genera con `fuente/generar.py` a partir de plantillas, así que se p
   - Un mando desconectado en mitad de una partida.
   - Las placas actualizadas por FOTA.
 - **Token:** va en las credenciales del nodo de Node-RED, nunca en el flujo ni en el repositorio.
+- **Bot con IA** ([TELEGRAM-LLM.md](../etapa13-api-rest-y-temporizadores/TELEGRAM-LLM.md)):
+  - Los mensajes que no empiezan por `/` van a un LLM (`openai/gpt-oss-120b`) a través de la **API REST de Groq** (nodo `http request`). El LLM no controla nada: solo traduce la frase a comandos del bot (o a una respuesta o consulta) en un JSON estricto.
+  - Los comandos se reinyectan por el mismo camino que los escritos a mano, así que se conservan la autorización por chatId y la confirmación de la consola.
+  - Para preguntas sobre datos, el LLM pide consultas a nuestra propia API REST (lista blanca de endpoints y parámetros) y una segunda llamada redacta la respuesta usando solo esos datos.
+  - Memoria por chat (ventana de 5 interacciones) y `/olvidar` para borrarla.
+  - La clave de Groq es una credencial cifrada del nodo (no está en el repositorio) y los fallos dan un mensaje amable y un aviso en depuración.
 
 ### 4.7 FOTA
 **Cuándo se lanza:**
@@ -323,7 +355,7 @@ El flujo se genera con `fuente/generar.py` a partir de plantillas, así que se p
 - Mando: **77 %**.
 
 ## 5. Desarrollo por etapas
-El trabajo se dividió en 12 etapas ([Plan.md](../Plan.md)). Lo más importante:
+El trabajo se dividió en 13 etapas ([Plan.md](../Plan.md)). Lo más importante:
 1. **Organización y compras.**
 2. **Validación de tecnologías (9 pruebas):** latencia y emparejamiento ESP-NOW, MQTT, FOTA, FreeRTOS, botón, LED y servidor web en la base.
 3. **Puntería con IMU:** conexionado, calibración, deriva y mando completo.
@@ -336,6 +368,7 @@ El trabajo se dividió en 12 etapas ([Plan.md](../Plan.md)). Lo más importante:
 10. **Soportes.**
 11. **Integración.**
 12. **Memoria.**
+13. **API REST, temporizadores FreeRTOS y bot con IA.**
 
 Para avanzar sin depender del hardware se hizo una **consola simulada** en Python (`simulador_consola.py`):
 - Habla exactamente el mismo contrato MQTT que la ESP32, incluidos los topics de placa, la FOTA y el LWT.

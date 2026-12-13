@@ -20,6 +20,7 @@
     web.* pagina.h servidor web + WebSocket + página
     fota.*        actualizar consola y mandos por WiFi (etapa 9)
     nodos.*       topics obligatorios de cada placa (GRUPO/<CHIPID>/...), también en nombre de los mandos
+    rtos.*        EventGroup + bits con los que los temporizadores despiertan a loop() (etapa 13)
   Contrato MQTT: Plan/CONTRATO-MQTT.md
 
   Librerías: "ESP Async WebServer" y "Async TCP" (ESP32Async), "PubSubClient",
@@ -39,7 +40,22 @@
 #include "web.h"
 #include "fota.h"
 #include "nodos.h"
+#include "rtos.h"
 
+// ---------------- FreeRTOS en la consola ----------------
+//  TAREAS:          tareaJuego (50 Hz), tareaMandos (ESP-NOW) y loop() = tarea de red/MQTT
+//  COLAS:           colaOrdenes (loop -> juego), colaSalida (juego -> loop), colaRx (ESP-NOW -> mandos)
+//  MUTEX/SECCIONES: cerrojo del WebSocket (web.cpp), taskENTER_CRITICAL en la foto compartida
+//  EVENT GROUP:     Rtos::eventos (rtos.h): loop() duerme en xEventGroupWaitBits() hasta que
+//                   un temporizador o una tarea le pone un bit
+//  TEMPORIZADORES (xTimerCreate, software, tarea "Tmr Svc"). Su callback solo pone un bit:
+//                   estado MQTT 1 s / 5 s  -> EV_PUBLICAR_ESTADO     (aquí abajo)
+//                   reintento de resultado -> EV_REINTENTO_RESULTADO (aquí abajo)
+//                   limpiar WebSockets     -> EV_LIMPIAR_WEB         (aquí abajo)
+//                   datos de cada placa    -> EV_DATOS_*             (nodos.cpp, periodo "envia")
+//                   vigilar mandos         -> EV_VIGILAR_NODOS       (nodos.cpp)
+//                   FOTA periódica         -> EV_FOTA_PERIODICA      (fota.cpp)
+//                   Detalle en Plan/etapa13-api-rest-y-temporizadores/TEMPORIZADORES.md
 // ---------------- Comunicación entre tareas ----------------
 // loop() (MQTT, botón)  --colaOrdenes-->  tareaJuego (50 Hz)  --colaSalida-->  loop() (MQTT)
 enum TipoOrden : uint8_t { ORD_INICIAR, ORD_PARAR, ORD_REINICIAR, ORD_CONFIG };
@@ -66,7 +82,16 @@ portMUX_TYPE cerrojoFoto = portMUX_INITIALIZER_UNLOCKED;
 Foto fotoCompartida;               // copia para loop() (estado MQTT)
 char partidaActual[40] = "";
 ConfigJuego cfgActual;             // copia de la config para loop()
-volatile bool cambioFase = false;
+// Aviso "la fase ha cambiado, publica el estado ya": ahora es un bit del EventGroup (antes un volatile bool)
+inline void avisarCambioFase() { Rtos::avisar(EV_PUBLICAR_ESTADO); }
+
+TimerHandle_t tmrEstado, tmrReintento, tmrLimpiarWeb;
+uint32_t periodoEstadoMs = ESTADO_REPOSO_MS;   // periodo actual del temporizador de estado (solo lo toca loop())
+
+// Callbacks: se ejecutan en la tarea "Tmr Svc"; NO publican, solo avisan a loop()
+void cbEstado(TimerHandle_t)     { Rtos::avisar(EV_PUBLICAR_ESTADO); }
+void cbReintento(TimerHandle_t)  { Rtos::avisar(EV_REINTENTO_RESULTADO); }
+void cbLimpiarWeb(TimerHandle_t) { Rtos::avisar(EV_LIMPIAR_WEB); }
 
 // ---------------- LED y botón de la consola ----------------
 void led(uint8_t r, uint8_t g, uint8_t b) {
@@ -229,7 +254,7 @@ void tareaJuego(void *) {
     fotoCompartida = f;
     cfgActual = juego.config();
     taskEXIT_CRITICAL(&cerrojoFoto);
-    if (juego.fase() != antes) cambioFase = true;
+    if (juego.fase() != antes) avisarCambioFase();
   }
 }
 
@@ -375,7 +400,7 @@ void alMensajeMQTT(const char *sufijo, const uint8_t *datos, unsigned int len) {
     if (!deserializeJson(d, txt) && d["partida_id"].is<const char *>()) id = d["partida_id"];
     if (!id) return;
     Registro::confirmar(id);
-    cambioFase = true;          // publicar el estado ya (pendientes actualizado)
+    avisarCambioFase();         // publicar el estado ya (pendientes actualizado)
     Serial.printf("[MQTT] Node-RED confirma %s guardada en MongoDB (pendientes: %u)\n", id, Registro::pendientes());
   }
 }
@@ -391,6 +416,8 @@ void setup() {
   Serial.println("\n=== CONSOLA Cazador vs. Pájaro v" VERSION_CONSOLA " ===");
   pinMode(PIN_BOTON_BASE, INPUT_PULLUP);
   led(BRILLO_LED, 0, BRILLO_LED);
+
+  Rtos::iniciar();     // EventGroup: antes que nada, lo usan los temporizadores y la tarea del juego
 
   // 1) WiFi (necesaria: ESP-NOW va en su canal y el PC ve la página por ella)
   while (!Red::conectarWiFi(30000)) {
@@ -418,7 +445,27 @@ void setup() {
   Web::iniciar();
   Red::iniciarMQTT(alMensajeMQTT, alConectarMQTT);
   Fota::iniciar([](const char *extra) { publicarEventoSimple("fota", extra); });
-  Nodos::iniciar(publicarEventoSimple);
+  Nodos::iniciar(publicarEventoSimple);     // crea sus temporizadores (datos de cada placa, vigilar mandos)
+
+  // Temporizadores software de la consola (xTimerCreate, auto-recarga). Arrancan ya; loop() los atiende.
+  tmrEstado     = xTimerCreate("estado",   pdMS_TO_TICKS(periodoEstadoMs),         pdTRUE, nullptr, cbEstado);
+  tmrReintento  = xTimerCreate("reintento", pdMS_TO_TICKS(REINTENTO_RESULTADO_MS), pdTRUE, nullptr, cbReintento);
+  tmrLimpiarWeb = xTimerCreate("limpiaweb", pdMS_TO_TICKS(LIMPIAR_WEB_MS),         pdTRUE, nullptr, cbLimpiarWeb);
+  if (!tmrEstado || !tmrReintento || !tmrLimpiarWeb) { Serial.println("Error creando temporizadores"); led(BRILLO_LED, 0, 0); while (true) delay(1000); }
+  xTimerStart(tmrEstado, 0);
+  xTimerStart(tmrReintento, 0);
+  xTimerStart(tmrLimpiarWeb, 0);
+  Serial.printf("[RTOS] Temporizadores: estado %u/%u s, datos %u/%u/%u s (consola/cazador/pajaro), reintento resultado %u s, "
+                "vigilar mandos %u ms, limpiar web %u ms, FOTA periodica %s\n",
+                ESTADO_JUGANDO_MS / 1000, ESTADO_REPOSO_MS / 1000,
+                (unsigned)Nodos::periodoDatosS(0), (unsigned)Nodos::periodoDatosS(1), (unsigned)Nodos::periodoDatosS(2),
+                REINTENTO_RESULTADO_MS / 1000, NODOS_VIGILAR_MS, LIMPIAR_WEB_MS,
+#if FOTA_PERIODO_MIN > 0
+                "cada " TXT(FOTA_PERIODO_MIN) " min"
+#else
+                "desactivada"
+#endif
+                );
 
   // 4) Tarea del juego
   colaOrdenes = xQueueCreate(8, sizeof(Orden));
@@ -431,9 +478,14 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t tEstado = 0, tLimpia = 0, tReintento = 0, tBoton = 0;
+  static uint32_t tBoton = 0;
   static bool botonAnt = HIGH;
   static bool wifiAvisado = false;
+
+  // --- Espera de eventos (sustituye al delay(5) de antes) ---
+  // Duerme como mucho 5 ms (para seguir atendiendo MQTT, botón y serie) y se despierta antes si un temporizador
+  // o una tarea pone un bit. pdTRUE = borrar los bits al salir, pdFALSE = basta con uno cualquiera.
+  EventBits_t ev = xEventGroupWaitBits(Rtos::eventos, EV_TODOS, pdTRUE, pdFALSE, pdMS_TO_TICKS(5));
   uint32_t ahora = millis();
 
   // --- Red ---
@@ -473,13 +525,12 @@ void loop() {
       Serial.printf("[PARTIDA] %s terminada -> resultado %s (%u bytes)\n", s.partidaId, ok ? "enviado" : "PENDIENTE (sin MQTT)", s.json->length());
       Serial.println(*s.json);
       delete s.json;
-      tReintento = ahora;
+      xTimerReset(tmrReintento, 0);   // el siguiente reintento a los REINTENTO_RESULTADO_MS desde ahora
     }
   }
 
-  // --- Reenvío de resultados que Node-RED aún no ha confirmado ---
-  if (Red::mqttOk() && Registro::pendientes() && ahora - tReintento >= REINTENTO_RESULTADO_MS) {
-    tReintento = ahora;
+  // --- Reenvío de resultados que Node-RED aún no ha confirmado (lo despierta el temporizador tmrReintento) ---
+  if ((ev & EV_REINTENTO_RESULTADO) && Red::mqttOk() && Registro::pendientes()) {
     String id, json;
     if (Registro::siguientePendiente(id, json)) {
       Serial.printf("[PARTIDA] Reenviando %s (sin confirmar)\n", id.c_str());
@@ -487,16 +538,23 @@ void loop() {
     }
   }
 
-  // --- Estado: al cambiar de fase y periódicamente ---
+  // --- Estado: al cambiar de fase (bit puesto por tareaJuego) y periódicamente (temporizador tmrEstado) ---
   Fase fase;
   Ganador gan = juego.estadisticas().ganador;   // solo lectura de un byte
   taskENTER_CRITICAL(&cerrojoFoto);
   fase = fotoCompartida.fase;
   taskEXIT_CRITICAL(&cerrojoFoto);
   uint32_t periodo = (fase == FASE_JUGANDO || fase == FASE_CUENTA_ATRAS) ? ESTADO_JUGANDO_MS : ESTADO_REPOSO_MS;
-  if (cambioFase || ahora - tEstado >= periodo) {
-    cambioFase = false;
-    tEstado = ahora;
+  if (ev & EV_PUBLICAR_ESTADO) {
+    // Si la fase pide otro ritmo (1 s jugando <-> 5 s fuera), se cambia el periodo del temporizador desde esta
+    // tarea (xTimerChangePeriod no se usa desde ISR); también lo reinicia. Si no, solo se reinicia (xTimerReset).
+    if (periodo != periodoEstadoMs) {
+      periodoEstadoMs = periodo;
+      xTimerChangePeriod(tmrEstado, pdMS_TO_TICKS(periodo), pdMS_TO_TICKS(10));
+      Serial.printf("[RTOS] Temporizador de estado: ahora cada %u s\n", periodo / 1000);
+    } else {
+      xTimerReset(tmrEstado, 0);
+    }
     String est = estadoJson();
     Web::fijarEstado(est);
     Red::publicar(SUF_ESTADO, est.c_str(), true);
@@ -523,10 +581,10 @@ void loop() {
   botonAnt = boton;
 
   // --- FOTA (no hace nada si no se ha pedido) ---
-  Fota::bucle(jugando, Red::mqttOk());
+  Fota::bucle(jugando, Red::mqttOk(), ev);
 
   // --- Topics obligatorios de cada placa (conexión de los mandos, datos periódicos) ---
-  Nodos::bucle(ahora, nombreFase(fase));
+  Nodos::bucle(ahora, nombreFase(fase), ev);
 
   // --- Monitor serie ---
   while (Serial.available()) {
@@ -538,6 +596,5 @@ void loop() {
     else if (ch == 'u') { const char *m = Fota::pedir("serie", true, jugando); Serial.printf("[FOTA] %s\n", m ? m : "actualizando"); }
   }
 
-  if (ahora - tLimpia >= 1000) { tLimpia = ahora; Web::limpiar(); }
-  delay(5);
+  if (ev & EV_LIMPIAR_WEB) Web::limpiar();    // lo despierta tmrLimpiarWeb (1 s)
 }

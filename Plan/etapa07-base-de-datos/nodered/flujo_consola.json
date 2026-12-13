@@ -1457,7 +1457,7 @@
   "x": 420,
   "y": 80,
   "name": "⚙ Configuración de Telegram",
-  "func": "// ====== EDITAD AQUÍ ======\n// Canal de difusión: '@nombre_del_canal' (público) o el id numérico -100XXXXXXXXXX (privado).\n// El bot tiene que ser ADMINISTRADOR del canal. '' = no publicar en el canal.\nflow.set('tg_canal', '');\n// chatId de quien puede CONTROLAR la consola (/partida, /iniciar, /parar, /vibrar, /led, /actualizar).\n// Cada uno escribe /id al bot para saber el suyo. Consultar (/estado, /ranking...) lo puede cualquiera.\nflow.set('tg_autorizados', []);\n// =========================\nnode.status({ fill: 'green', shape: 'dot', text: 'canal: ' + (flow.get('tg_canal') || 'ninguno') + ' · ' + flow.get('tg_autorizados').length + ' autorizado(s)' });\nreturn null;",
+  "func": "// ====== EDITAD AQUÍ ======\n// Canal de difusión: '@nombre_del_canal' (público) o el id numérico -100XXXXXXXXXX (privado).\n// El bot tiene que ser ADMINISTRADOR del canal. '' = no publicar en el canal.\nflow.set('tg_canal', '@cazador_pajaro_ii16');\n// chatId de quien puede CONTROLAR la consola (/partida, /iniciar, /parar, /vibrar, /led, /actualizar).\n// Cada uno escribe /id al bot para saber el suyo. Consultar (/estado, /ranking...) lo puede cualquiera.\nflow.set('tg_autorizados', [6466485501]);\n// =========================\nnode.status({ fill: 'green', shape: 'dot', text: 'canal: ' + (flow.get('tg_canal') || 'ninguno') + ' · ' + flow.get('tg_autorizados').length + ' autorizado(s)' });\nreturn null;",
   "outputs": 1,
   "timeout": 0,
   "noerr": 0,
@@ -1544,7 +1544,7 @@
   "x": 450,
   "y": 260,
   "name": "Comandos del bot",
-  "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/placas – las 3 placas (CHIPID, conexión, versión, señal)\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)'));\ncase '/placas': {\n    const placas = global.get('placas') || {};\n    const orden = { consola: 0, cazador: 1, pajaro: 2 };\n    const icono = { consola: '🕹', cazador: '🎯', pajaro: '🐦' };\n    const lista = Object.values(placas).sort((a, b) => (orden[a.tipo] ?? 9) - (orden[b.tipo] ?? 9));\n    if (!lista.length) return S(resp('Aún no ha publicado ninguna placa (topics <code>II16/&lt;CHIPID&gt;/...</code>).'));\n    const lineas = lista.map(p => {\n        const d = p.datos || {};\n        const rssi = d.RSSI ?? (d.Wifi && d.Wifi.RSSI);\n        const hace = p.t_datos ? Math.round((Date.now() - p.t_datos) / 60000) : null;\n        return (icono[p.tipo] || '•') + ' <b>' + esc(p.tipo || '?') + '</b> <code>' + esc(p.CHIPID) + '</code> ' + (p.online ? '🟢' : '🔴') +\n            (p.version || d.version ? ' · v' + esc(p.version || d.version) : '') +\n            (rssi !== undefined ? ' · ' + rssi + ' dBm' : '') +\n            (d.perdidos !== undefined ? ' · ' + d.perdidos + '/' + d.paquetes + ' perdidos' : '') +\n            (hace !== null ? ' · datos hace ' + hace + ' min' : '');\n    });\n    return S(resp('<b>Placas</b>\\n' + lineas.join('\\n')));\n}\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const ver = (x) => x && x.version ? 'v' + x.version : '?';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'Firmware: consola v' + esc(estado.version) + ' · cazador ' + ver(m.cazador) + ' · pájaro ' + ver(m.pajaro) +\n        (estado.fota && estado.fota !== 'inactiva' ? ' · 🔄 actualizando' : '') + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    flow.set('tg_fota_chat', { chatId, t: Date.now() });       // recibe los pasos de la FOTA\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
+  "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/placas – las 3 placas (CHIPID, conexión, versión, señal)\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)\\n\\n' +\n        '🗣 <b>También puedes hablarme normal</b>: «¿cómo va la consola?», «haz vibrar el pájaro tres veces», «pon el led del cazador en rojo»…\\n' +\n        'Lo traduzco a estos mismos comandos con una IA. /olvidar borra lo que recuerdo de la conversación.'));\ncase '/placas': {\n    const placas = global.get('placas') || {};\n    const orden = { consola: 0, cazador: 1, pajaro: 2 };\n    const icono = { consola: '🕹', cazador: '🎯', pajaro: '🐦' };\n    const lista = Object.values(placas).sort((a, b) => (orden[a.tipo] ?? 9) - (orden[b.tipo] ?? 9));\n    if (!lista.length) return S(resp('Aún no ha publicado ninguna placa (topics <code>II16/&lt;CHIPID&gt;/...</code>).'));\n    const lineas = lista.map(p => {\n        const d = p.datos || {};\n        const rssi = d.RSSI ?? (d.Wifi && d.Wifi.RSSI);\n        const hace = p.t_datos ? Math.round((Date.now() - p.t_datos) / 60000) : null;\n        return (icono[p.tipo] || '•') + ' <b>' + esc(p.tipo || '?') + '</b> <code>' + esc(p.CHIPID) + '</code> ' + (p.online ? '🟢' : '🔴') +\n            (p.version || d.version ? ' · v' + esc(p.version || d.version) : '') +\n            (rssi !== undefined ? ' · ' + rssi + ' dBm' : '') +\n            (d.perdidos !== undefined ? ' · ' + d.perdidos + '/' + d.paquetes + ' perdidos' : '') +\n            (hace !== null ? ' · datos hace ' + hace + ' min' : '');\n    });\n    return S(resp('<b>Placas</b>\\n' + lineas.join('\\n')));\n}\ncase '/olvidar': {      // borra la memoria conversacional del LLM de este chat\n    const mem = flow.get('llm_memoria') || {};\n    delete mem[String(chatId)];\n    flow.set('llm_memoria', mem);\n    return S(resp('🧹 Conversación borrada: empezamos de cero.'));\n}\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const ver = (x) => x && x.version ? 'v' + x.version : '?';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'Firmware: consola v' + esc(estado.version) + ' · cazador ' + ver(m.cazador) + ' · pájaro ' + ver(m.pajaro) +\n        (estado.fota && estado.fota !== 'inactiva' ? ' · 🔄 actualizando' : '') + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    flow.set('tg_fota_chat', { chatId, t: Date.now() });       // recibe los pasos de la FOTA\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
   "outputs": 6,
   "timeout": 0,
   "noerr": 0,
@@ -1608,7 +1608,6 @@
   ],
   "x": 700,
   "y": 220,
-  "wires": [],
   "z": "c0501e0000000010"
  },
  {
@@ -1621,7 +1620,6 @@
   ],
   "x": 700,
   "y": 260,
-  "wires": [],
   "z": "c0501e0000000010"
  },
  {
@@ -1695,13 +1693,18 @@
   "filterCommands": false,
   "wires": [
    [
-    "c0501e000000005c"
+    "c0501e000000005c",
+    "c0501e00000000a1"
    ],
    [
     "c0501e000000006e"
    ]
   ],
-  "z": "c0501e0000000010"
+  "z": "c0501e0000000010",
+  "hasinput": false,
+  "inputs": 0,
+  "handleallupdates": false,
+  "handleprocessupdates": false
  },
  {
   "id": "c0501e0000000070",
@@ -2419,5 +2422,1292 @@
   "useselfsignedcertificate": false,
   "sslterminated": false,
   "verboselogging": false
+ },
+ {
+  "id": "c0501e00000000a0",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "🤖 Lenguaje natural con LLM (Groq, API REST): si el mensaje NO empieza por «/», se le pregunta a un LLM que lo TRADUCE a comandos del bot",
+  "info": "El LLM no ejecuta nada ni publica en MQTT. Solo devuelve JSON {\"respuesta\":\"texto\",\"comandos\":[\"/vibrar pajaro triple\"]}.\nCada comando se reinyecta en «Comandos del bot» como si lo hubiera escrito el usuario (mismo chatId): se mantienen la autorización (tg_autorizados), la confirmación de la consola y las respuestas de siempre.\nMemoria: flow context «llm_memoria» = { chatId: [{role,content}...] } con ventana deslizante de 5 interacciones (5 user + 5 assistant). /olvidar la borra.\nLA CLAVE DE GROQ NO ESTÁ EN EL FLUJO: se pone en el nodo «Groq: chat/completions» (Autenticación: bearer).",
+  "x": 420,
+  "y": 1100,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000a1",
+  "type": "function",
+  "z": "c0501e0000000010",
+  "name": "LLM: preparar petición (system + memoria + mensaje)",
+  "func": "// LLM (1/2): prepara la petición a Groq. Entrada: mensaje de Telegram { chatId, type, content }.\n// Los mensajes que empiezan por \"/\" NO pasan por aquí (los trata \"Comandos del bot\" como siempre).\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nlet texto = String(p.content || '').trim();\nif (!texto || texto.startsWith('/')) return null;\nconst chatId = p.chatId;\n\n// --- AJUSTES (editables) ---\nconst MODELO = 'openai/gpt-oss-120b';\nconst MAX_CARACTERES = 500;        // longitud máxima del texto del usuario\nconst VENTANA = 5;                 // interacciones recordadas (5 user + 5 assistant)\nconst TIMEOUT_MS = 15000;          // timeout del http request\nconst SYSTEM = \"Eres el asistente del bot de Telegram de la \\\"Consola Cazador vs. Pájaro\\\", un juego IoT de dos jugadores: una consola (pantalla web) y dos mandos con ESP32. El CAZADOR dispara balas (tiene un cargador de balas) y el PÁJARO esquiva (tiene vidas). Cada partida tiene un nombre de cazador, un nombre de pájaro y una duración entre 15 y 300 segundos; las partidas se guardan y hay un ranking. Los mandos tienen LED de color y motor de vibración.\\n\\nTU TRABAJO: traducir lo que escribe el usuario a UNO O VARIOS comandos del bot (máximo 3) o a una respuesta de texto. Tú NO ejecutas nada ni inventas datos: los comandos los ejecuta el bot y él da los datos reales.\\n\\nCOMANDOS PERMITIDOS (no existe ningún otro):\\n/estado  -> estado de la consola y de la partida (puntos, tiempo, mandos conectados, versiones)\\n/placas  -> las 3 placas: CHIPID, conexión, versión, señal WiFi\\n/ranking -> ranking general; /ranking cazador o /ranking pajaro -> ranking por papel\\n/ultimas -> últimas 5 partidas\\n/partida -> sin argumentos muestra la configuración actual. /partida <cazador> <pajaro> [segundos] CONFIGURA E INICIA una partida (nombres de UNA sola palabra; segundos 15-300, opcional)\\n/iniciar -> inicia la partida con la configuración actual\\n/parar   -> para la partida en curso (no cuenta para el ranking)\\n/vibrar <cazador|pajaro> <corta|doble|larga|triple|suave>\\n/led <cazador|pajaro> <verde|rojo|azul|amarillo|blanco|apagado|auto>   (auto = el LED vuelve a su comportamiento normal; \\\"apagar el led\\\" = apagado)\\n/actualizar -> actualiza el firmware (FOTA)\\n/id -> chatId del usuario\\n/ayuda -> lista de comandos\\n/olvidar -> borra la memoria de la conversación\\nEscribe \\\"pajaro\\\" siempre sin tilde en los comandos.\\n\\nFORMATO DE SALIDA (obligatorio): responde SOLO con un objeto JSON, sin markdown ni texto fuera del JSON:\\n{\\\"respuesta\\\":\\\"texto corto para el usuario\\\",\\\"comandos\\\":[\\\"/comando uno\\\",\\\"/comando dos\\\"]}\\n- \\\"comandos\\\" es una lista (puede ser []), con como máximo 3 comandos, cada uno completo y exacto. \\\"consultas\\\" es opcional (ver más abajo).\\n- Si lanzas comandos de consulta (/estado, /ranking, /ultimas, /placas...) o de acción, el bot ya contesta con el resultado: deja \\\"respuesta\\\" vacía (\\\"\\\") o con una frase muy corta, y NUNCA inventes datos de estado, ranking o partidas.\\n- Si el usuario saluda, charla o pregunta cómo se juega, contesta en \\\"respuesta\\\" con comandos [].\\n- Si falta algún dato imprescindible (por ejemplo los nombres de los jugadores para empezar una partida, o a qué mando se refiere), PREGUNTA en \\\"respuesta\\\" y pon comandos [].\\n- Usa el historial para resolver referencias (\\\"apágalo\\\", \\\"ahora el otro\\\", \\\"otra vez\\\").\\n- Si lo que piden no se puede hacer con estos comandos, dilo amablemente en \\\"respuesta\\\" y sugiere el comando más parecido.\\n- Responde siempre en español, de forma breve y amable.\\n\\nCONSULTAS DE DATOS (API REST de la consola; la puede usar cualquiera, no necesita permiso):\\nPara preguntas concretas sobre partidas, puntuaciones, victorias, precisión, rankings o historial, NO inventes: pide los datos con \\\"consultas\\\" (máximo 3). El bot las ejecuta y luego te dará los datos para que redactes la respuesta. Formato de cada consulta: {\\\"endpoint\\\":\\\"/api/...\\\",\\\"params\\\":{...}}. Solo existen estos endpoints y parámetros:\\n- /api/partidas : partidas guardadas, las más recientes primero (cada una con fecha, ganador \\\"cazador\\\"|\\\"pajaro\\\", motivo, valida, cazador{nombre,puntos,impactos,disparos,precision_pct}, pajaro{nombre,puntos,vidas_restantes,segundos_vivo}, duracion_s). Respuesta: {desde,hasta,jugador,total,partidas:[...]}. params opcionales: \\\"rango\\\" (dia|semana|mes|todo; SI NO PONES NI rango NI fechas, la API usa los últimos 7 días), \\\"desde\\\" y \\\"hasta\\\" (AAAA-MM-DD), \\\"jugador\\\" (nombre; busca en cazador y pájaro, sin distinguir mayúsculas pero SÍ tildes). Para \\\"las últimas partidas\\\" o \\\"la última partida\\\" usa rango \\\"todo\\\" o \\\"mes\\\".\\n- /api/ranking : ranking. param \\\"papel\\\": general (jugador, partidas, victorias, puntos_total) | cazador | pajaro (mejor puntuación en ese papel).\\n- /api/estadisticas : estadísticas agregadas de partidas válidas: partidas_totales, victorias por papel, media/desviación/máximo/mínimo de puntos del cazador y del pájaro y de precision_pct (precisión de disparo del cazador), duracion_media_s. params: \\\"rango\\\" (dia|semana|mes|todo) o \\\"desde\\\"/\\\"hasta\\\". Es global (todos los jugadores): para la precisión de UN jugador usa /api/partidas con \\\"jugador\\\" y calcula con precision_pct de sus partidas como cazador.\\n- /api/log : eventos de la consola (órdenes, avisos), más recientes primero. params: \\\"rango\\\", \\\"limite\\\" (1-50).\\nLas fechas son ISO en UTC. \\\"hoy\\\" = rango \\\"dia\\\".\\nSi usas \\\"consultas\\\", pon \\\"respuesta\\\":null (la redactarás cuando recibas los datos). Para ver tablas completas sigue valiendo /ranking o /ultimas; usa \\\"consultas\\\" cuando la pregunta sea concreta (de un jugador, de un periodo, un cálculo, \\\"quién ha ganado más\\\", \\\"cuándo fue la última\\\"...). El estado EN VIVO de la consola (conexión, partida en curso, mandos) se pide con /estado o /placas, no con consultas.\\nEl JSON de salida puede incluir además el campo opcional \\\"consultas\\\": [{\\\"endpoint\\\":\\\"/api/partidas\\\",\\\"params\\\":{\\\"jugador\\\":\\\"Iván\\\",\\\"rango\\\":\\\"mes\\\"}}]\\nEjemplo: Usuario: ¿cuántas partidas ha ganado Ana esta semana? -> {\\\"respuesta\\\":null,\\\"comandos\\\":[],\\\"consultas\\\":[{\\\"endpoint\\\":\\\"/api/partidas\\\",\\\"params\\\":{\\\"jugador\\\":\\\"Ana\\\",\\\"rango\\\":\\\"semana\\\"}}]}\\n\\nEJEMPLOS:\\nUsuario: ¿cómo va la consola? -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/estado\\\"]}\\nUsuario: haz que vibre el pájaro tres veces -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/vibrar pajaro triple\\\"]}\\nUsuario: pon el led del cazador en rojo -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/led cazador rojo\\\"]}\\nUsuario: quién es el mejor cazador -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/ranking cazador\\\"]}\\nUsuario: empieza una partida de Iván contra Miguel de 45 segundos -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/partida Iván Miguel 45\\\"]}\\nUsuario: empieza una partida -> {\\\"respuesta\\\":\\\"¿Cómo se llaman el cazador y el pájaro, y cuántos segundos quieres que dure?\\\",\\\"comandos\\\":[]}\\nUsuario: apaga los dos leds -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/led cazador apagado\\\",\\\"/led pajaro apagado\\\"]}\\nUsuario: ¿de qué va el juego? -> {\\\"respuesta\\\":\\\"Es un duelo: el cazador dispara y el pájaro esquiva para sobrevivir. ¡Gana quien más puntos consigue!\\\",\\\"comandos\\\":[]}\";\n// ---------------------------\n\n// \"borra la conversación\" en lenguaje natural = /olvidar (lo resuelve \"Comandos del bot\")\nif (/^(borra|elimina|limpia|olvida|reinicia|resetea)\\S*\\s+(\\S+\\s+)?(la\\s+)?(conversaci[oó]n|chat|memoria|historial)\\b/i.test(texto))\n    return [null, null, { payload: { chatId, type: 'message', content: '/olvidar' } }];\n\nif (texto.length > MAX_CARACTERES) texto = texto.slice(0, MAX_CARACTERES);\n\n// Memoria conversacional: flow context, mapa chatId -> [{role, content}, ...] (ventana deslizante)\nconst memoria = flow.get('llm_memoria') || {};\nconst historial = (memoria[String(chatId)] || []).slice(-2 * VENTANA);\n\nmsg.chatId = chatId;\nmsg.fase = 'traducir';       // 1ª llamada a Groq (la 2ª, con datos, tendrá fase 'final')\nmsg.textoUsuario = texto;\nmsg.requestTimeout = TIMEOUT_MS;\n// La clave NO va aquí: el nodo http request la añade (Autenticación: bearer, guardada como credencial).\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    model: MODELO,\n    temperature: 0.2,\n    stream: false,\n    reasoning_effort: 'low',\n    max_completion_tokens: 1500,\n    response_format: { type: 'json_object' },\n    messages: [{ role: 'system', content: SYSTEM + '\\n\\nFecha y hora actuales: ' + new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) + '.' }, ...historial, { role: 'user', content: texto }]\n};\nnode.status({ fill: 'blue', shape: 'dot', text: 'consultando a Groq (' + historial.length / 2 + ' turnos de memoria)' });\n// salida 1: acción \"escribiendo...\" · salida 2: petición a Groq · salida 3: orden directa a Comandos\nreturn [{ payload: { chatId, type: 'action', content: 'typing' } }, msg, null];",
+  "outputs": 3,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 510,
+  "y": 1180,
+  "wires": [
+   [
+    "c0501e0000000080"
+   ],
+   [
+    "c0501e00000000a3"
+   ],
+   [
+    "c0501e000000005c"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000a2",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "Salida 1: «escribiendo...» a Telegram · salida 2: petición a Groq · salida 3: «borra la conversación» -> /olvidar",
+  "info": "",
+  "x": 600,
+  "y": 1130,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000a3",
+  "type": "http request",
+  "z": "c0501e0000000010",
+  "name": "Groq: chat/completions",
+  "method": "POST",
+  "ret": "obj",
+  "paytoqs": "ignore",
+  "url": "https://api.groq.com/openai/v1/chat/completions",
+  "tls": "",
+  "persist": false,
+  "proxy": "",
+  "insecureHTTPParser": false,
+  "authType": "bearer",
+  "senderr": false,
+  "headers": [],
+  "x": 800,
+  "y": 1180,
+  "wires": [
+   [
+    "c0501e00000000a4"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000a5",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "⚠ pon tu clave de Groq en este nodo (Autenticación: bearer). No se guarda en el flujo exportado.",
+  "info": "Doble clic en «Groq: chat/completions» -> Autenticación: Bearer -> Token = tu API key de https://console.groq.com/keys. Node-RED la guarda cifrada (flows_cred.json) y no sale al exportar.",
+  "x": 780,
+  "y": 1230,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000a4",
+  "type": "function",
+  "z": "c0501e0000000010",
+  "name": "LLM: interpretar respuesta, memoria y comandos",
+  "func": "// LLM (2/2): interpreta la respuesta de Groq (msg.payload = objeto) o el error del nodo catch.\n// Se usa en las dos llamadas: fase 'traducir' (1ª: comandos / texto / consultas) y fase 'final' (2ª: redacta con los datos).\n// Salidas: 1 texto para el usuario · 2 comandos (uno por mensaje; entran en \"Comandos del bot\" como si los hubiera escrito\n// el usuario: misma autorización y confirmaciones) · 3 consultas a la API REST (una por mensaje, con msg.parts para el join)\nconst chatId = msg.chatId;\nif (chatId === undefined) return null;\nconst MAX_COMANDOS = 3, MAX_CONSULTAS = 3, VENTANA = 5;\nconst BASE = 'http://127.0.0.1:1880';\nconst FALLBACK = 'No he podido entenderte ahora mismo; prueba con los comandos, /ayuda';\nconst decir = (t) => ({ payload: { chatId, type: 'message', content: t } });\nconst fallo = (motivo) => {\n    node.warn('LLM: ' + motivo);                                   // se ve en la pestaña de depuración\n    node.status({ fill: 'red', shape: 'ring', text: String(motivo).slice(0, 50) });\n    return [decir(FALLBACK), null, null];\n};\n// LISTA BLANCA de consultas: endpoint -> parámetros permitidos (con su validación). Nada fuera de ella se ejecuta.\nconst RANGOS = ['dia', 'semana', 'mes', 'todo'];\nconst fecha = (v) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(v));\nconst nombre = (v) => /^[\\p{L}\\p{N} ._-]{1,30}$/u.test(String(v));\nconst PERMITIDO = {\n    '/api/partidas':     { desde: fecha, hasta: fecha, rango: v => RANGOS.includes(v), jugador: nombre },\n    '/api/ranking':      { papel: v => ['general', 'cazador', 'pajaro'].includes(v) },\n    '/api/estadisticas': { desde: fecha, hasta: fecha, rango: v => RANGOS.includes(v) },\n    '/api/log':          { rango: v => RANGOS.includes(v), limite: v => /^\\d{1,2}$/.test(String(v)) && +v >= 1 && +v <= 50 }\n};\nconst construirUrl = (c) => {\n    if (!c || typeof c !== 'object') return null;\n    const reglas = PERMITIDO[c.endpoint];\n    if (!reglas) return null;\n    const q = [];\n    for (const [k, v] of Object.entries(c.params || {})) {\n        if (!reglas[k] || !reglas[k](String(v))) return null;     // parámetro no permitido o valor inválido -> consulta descartada\n        q.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n    }\n    if (c.endpoint === '/api/partidas') q.push('formato=json');\n    return BASE + c.endpoint + (q.length ? '?' + q.join('&') : '');\n};\nconst guardar = (respuesta, comandos) => {      // memoria: user + assistant (JSON), ventana deslizante de 5 interacciones\n    const memoria = flow.get('llm_memoria') || {};\n    const h = (memoria[String(chatId)] || []).concat([\n        { role: 'user', content: msg.textoUsuario },\n        { role: 'assistant', content: JSON.stringify({ respuesta, comandos }) }]);\n    memoria[String(chatId)] = h.slice(-2 * VENTANA);\n    flow.set('llm_memoria', memoria);\n};\n\nif (msg.error) return fallo('error de red/timeout: ' + (msg.error.message || msg.error));\nif (msg.statusCode !== 200) {\n    const e = msg.payload && msg.payload.error;\n    return fallo('API HTTP ' + msg.statusCode + (e && e.message ? ' - ' + e.message : ''));\n}\nconst contenido = msg.payload && msg.payload.choices && msg.payload.choices[0] && msg.payload.choices[0].message\n    ? msg.payload.choices[0].message.content : '';\nif (!contenido || !String(contenido).trim()) return fallo('respuesta vacía');\n\n// Parseo tolerante: JSON directo, o dentro de ```json ... ``` o con texto alrededor\nlet j = null;\nconst bruto = String(contenido).trim();\nconst intentos = [bruto, bruto.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, ''),\n                  bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1)];\nfor (const t of intentos) { try { j = JSON.parse(t); if (j && typeof j === 'object') break; } catch (e) { j = null; } }\nif (!j || Array.isArray(j)) return fallo('JSON inválido: ' + bruto.slice(0, 80));\nconst respuesta = typeof j.respuesta === 'string' ? j.respuesta.trim() : '';\n\n// ---- 2ª llamada: respuesta redactada con los datos de la API\nif (msg.fase === 'final') {\n    if (!respuesta) return fallo('respuesta final vacía');\n    guardar(respuesta, msg.comandosPrevios || []);\n    node.status({ fill: 'green', shape: 'dot', text: 'respuesta con datos' });\n    return [decir(respuesta), null, null];\n}\n\n// ---- 1ª llamada: comandos / texto / consultas\nlet comandos = Array.isArray(j.comandos) ? j.comandos : [];\ncomandos = comandos.map(c => String(c).trim()).filter(c => /^\\/[a-z]/i.test(c) && c.length <= 120).slice(0, MAX_COMANDOS);\nconst urls = (Array.isArray(j.consultas) ? j.consultas : []).slice(0, MAX_CONSULTAS)\n    .map(c => ({ c, url: construirUrl(c) })).filter(x => x.url);\nconst salidaCmd = comandos.map(c => ({ payload: { chatId, type: 'message', content: c } }));\n\nif (urls.length) {\n    // no se guarda en memoria todavía: se guardará la respuesta final\n    const id = RED.util.generateId();\n    const consultas = urls.map((x, i) => ({\n        chatId, textoUsuario: msg.textoUsuario, comandosPrevios: comandos, fase: 'datos',\n        url: x.url, consulta: x.c.endpoint + ' ' + JSON.stringify(x.c.params || {}),\n        payload: null, requestTimeout: 10000,\n        parts: { id, index: i, count: urls.length, type: 'array' }\n    }));\n    node.warn('LLM consultas: ' + urls.map(x => x.url).join(' | '));      // registro de lo que se consulta\n    node.status({ fill: 'blue', shape: 'dot', text: urls.length + ' consulta(s) a la API' });\n    return [respuesta ? decir(respuesta) : null, salidaCmd.length ? salidaCmd : null, consultas];\n}\n\nif (Array.isArray(j.consultas) && j.consultas.length) node.warn('LLM: consulta descartada por la lista blanca: ' + JSON.stringify(j.consultas).slice(0, 300));\nguardar(respuesta, comandos);\nnode.status({ fill: 'green', shape: 'dot', text: (comandos.join(' ; ') || 'solo texto').slice(0, 50) });\nconst salida1 = respuesta ? decir(respuesta) : (comandos.length ? null : decir('No he entendido bien; ¿puedes decirlo de otra forma? También puedes usar /ayuda.'));\nreturn [salida1, salidaCmd.length ? salidaCmd : null, null];",
+  "outputs": 3,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 1080,
+  "y": 1180,
+  "wires": [
+   [
+    "c0501e0000000080",
+    "c0501e000000007f"
+   ],
+   [
+    "c0501e000000005c"
+   ],
+   [
+    "c0501e00000000b0"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000a6",
+  "type": "catch",
+  "z": "c0501e0000000010",
+  "name": "error del http request (timeout, red)",
+  "scope": [
+   "c0501e00000000a3"
+  ],
+  "uncaught": false,
+  "x": 790,
+  "y": 1290,
+  "wires": [
+   [
+    "c0501e00000000a4"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000a7",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "Robustez: timeout 15 s, error HTTP, respuesta vacía o JSON inválido -> «No he podido entenderte ahora mismo...» + aviso en depuración. Máx. 3 comandos y 500 caracteres.",
+  "info": "",
+  "x": 900,
+  "y": 1340,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000a8",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "Probar el LLM sin Telegram (chatId autorizado). Orden: 1, 2, 3 y 4 (el 4 prueba la memoria: «apágalo» = el LED del cazador)",
+  "info": "",
+  "x": 440,
+  "y": 1400,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000a9",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "¿cómo va la consola?",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cómo va la consola?\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1440,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000aa",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "haz que vibre el pájaro tres veces",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"haz que vibre el pájaro tres veces\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1480,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000ab",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "pon el led del cazador en rojo",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"pon el led del cazador en rojo\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1520,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000ac",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "y ahora apágalo (memoria)",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"y ahora apágalo\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1560,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000ad",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "borra la conversación",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"borra la conversación\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1600,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b0",
+  "type": "http request",
+  "z": "c0501e0000000010",
+  "name": "API REST propia (GET, lista blanca)",
+  "method": "GET",
+  "ret": "obj",
+  "paytoqs": "ignore",
+  "url": "",
+  "tls": "",
+  "persist": false,
+  "proxy": "",
+  "insecureHTTPParser": false,
+  "authType": "",
+  "senderr": false,
+  "headers": [],
+  "x": 1380,
+  "y": 1180,
+  "wires": [
+   [
+    "c0501e00000000b1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b1",
+  "type": "function",
+  "z": "c0501e0000000010",
+  "name": "LLM: recortar datos de la consulta",
+  "func": "// Resultado de UNA consulta a la API (o su error). Lo recorta para no mandar a Groq más de lo necesario.\nconst MAX_FILAS = 20, MAX_CHARS = 6000;\nlet recortado = false;\nconst recorta = (x, d) => {\n    if (Array.isArray(x)) { if (x.length > MAX_FILAS) recortado = true; return x.slice(0, MAX_FILAS).map(v => recorta(v, d + 1)); }\n    if (x && typeof x === 'object' && d < 4) { const o = {}; for (const k of Object.keys(x)) o[k] = recorta(x[k], d + 1); return o; }\n    return x;\n};\nlet r;\nif (msg.error) r = { consulta: msg.consulta, ok: false, error: String(msg.error.message || msg.error).slice(0, 100) };\nelse if (msg.statusCode !== 200) r = { consulta: msg.consulta, ok: false, error: 'HTTP ' + msg.statusCode + (msg.payload && msg.payload.error ? ' - ' + String(msg.payload.error).slice(0, 120) : '') };\nelse {\n    let bruto = msg.payload;\n    if (bruto && Array.isArray(bruto.partidas)) {        // solo los campos útiles de cada partida\n        const c = (x) => x ? { nombre: x.nombre, puntos: x.puntos, impactos: x.impactos, disparos: x.disparos, precision_pct: x.precision_pct, vidas_restantes: x.vidas_restantes, segundos_vivo: x.segundos_vivo } : x;\n        bruto = Object.assign({}, bruto, { partidas: bruto.partidas.map(q => ({ fecha: q.fecha, ganador: q.ganador, motivo: q.motivo, valida: q.valida, duracion_s: q.duracion_s, cazador: c(q.cazador), pajaro: c(q.pajaro) })) });\n    }\n    if (bruto && Array.isArray(bruto.eventos)) bruto = Object.assign({}, bruto, { eventos: bruto.eventos.map(e => ({ fecha: e.fecha, tipo: e.tipo, datos: e.datos })) });\n    let datos = recorta(bruto, 0);\n    let s = JSON.stringify(datos);\n    if (s.length > MAX_CHARS) { recortado = true; datos = s.slice(0, MAX_CHARS) + '...'; }\n    r = { consulta: msg.consulta, ok: true, recortado, datos };\n}\nmsg.payload = r;\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 1380,
+  "y": 1240,
+  "wires": [
+   [
+    "c0501e00000000b2"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b2",
+  "type": "join",
+  "z": "c0501e0000000010",
+  "name": "juntar consultas",
+  "mode": "auto",
+  "build": "object",
+  "property": "payload",
+  "propertyType": "msg",
+  "key": "topic",
+  "joiner": "\\n",
+  "joinerType": "str",
+  "accumulate": false,
+  "timeout": "",
+  "count": "",
+  "reduceRight": false,
+  "reduceExp": "",
+  "reduceInit": "",
+  "reduceInitType": "",
+  "reduceFixup": "",
+  "x": 1380,
+  "y": 1300,
+  "wires": [
+   [
+    "c0501e00000000b3"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b3",
+  "type": "function",
+  "z": "c0501e0000000010",
+  "name": "LLM: preparar 2ª llamada (pregunta + datos)",
+  "func": "// LLM: 2ª llamada a Groq. Entrada: array con los resultados de las consultas (nodo join).\n// Pide una respuesta corta en español basada SOLO en esos datos. Vuelve al mismo nodo \"Groq\" (misma credencial) con fase 'final'.\nconst SYSTEM2 = \"Eres el asistente del bot de Telegram de la \\\"Consola Cazador vs. Pájaro\\\" (juego IoT de dos jugadores: el cazador dispara y el pájaro esquiva). Te paso la pregunta del usuario y los DATOS reales (JSON) que ha devuelto la API de la consola. Contesta en español, de forma breve (2-5 líneas, puedes usar algún emoji), basándote SOLO en esos datos. Si no hay datos, están vacíos o no bastan para contestar, dilo claramente; no inventes nada. Haz bien los cálculos (sumas, medias, conteos) y, si los datos vienen recortados (recortado:true), avisa de que solo has visto parte. Cuenta y suma con cuidado: fíjate en cuántas partidas hay realmente. Si una consulta tiene ok:false, di que no has podido consultarla. Salida: SOLO un objeto JSON {\\\"respuesta\\\":\\\"texto\\\"}, sin markdown.\";\nconst resultados = Array.isArray(msg.payload) ? msg.payload : [msg.payload];\nmsg.fase = 'final';\nmsg.requestTimeout = 15000;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    model: 'openai/gpt-oss-120b', temperature: 0.2, stream: false, reasoning_effort: 'low', max_completion_tokens: 1500,\n    response_format: { type: 'json_object' },\n    messages: [\n        { role: 'system', content: SYSTEM2 + '\\n\\nFecha y hora actuales: ' + new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) + '.' },\n        { role: 'user', content: 'Pregunta del usuario: ' + msg.textoUsuario + '\\n\\nDatos (JSON):\\n' + JSON.stringify(resultados) }]\n};\ndelete msg.url; delete msg.parts;\nnode.status({ fill: 'blue', shape: 'dot', text: 'redactando respuesta con ' + resultados.length + ' consulta(s)' });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 1380,
+  "y": 1360,
+  "wires": [
+   [
+    "c0501e00000000a3"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b4",
+  "type": "catch",
+  "z": "c0501e0000000010",
+  "name": "error de la consulta a la API",
+  "scope": [
+   "c0501e00000000b0"
+  ],
+  "uncaught": false,
+  "x": 1130,
+  "y": 1240,
+  "wires": [
+   [
+    "c0501e00000000b1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000b5",
+  "type": "comment",
+  "z": "c0501e0000000010",
+  "name": "Modo «consulta + respuesta»: si el LLM pide «consultas», se hacen GET a NUESTRA API (127.0.0.1:1880/api/...) solo si endpoint y parámetros están en la lista blanca; los datos se recortan (20 filas) y una 2ª llamada a Groq redacta la respuesta usando SOLO esos datos.",
+  "info": "Cualquiera puede hacer consultas de datos (no cambian nada); los comandos de control siguen exigiendo autorización. La 2ª llamada vuelve al mismo nodo Groq (misma clave) con msg.fase = 'final'.",
+  "x": 1100,
+  "y": 1130,
+  "wires": []
+ },
+ {
+  "id": "c0501e00000000be",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "¿puntuación de Iván últimas partidas?",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cuál es la puntuación de Iván en las últimas partidas?\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1640,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "c0501e00000000bf",
+  "type": "inject",
+  "z": "c0501e0000000010",
+  "name": "¿cuándo fue la última partida y quién ganó?",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cuándo fue la última partida y quién ganó?\"}",
+  "payloadType": "json",
+  "x": 170,
+  "y": 1680,
+  "wires": [
+   [
+    "c0501e00000000a1"
+   ]
+  ]
+ },
+ {
+  "id": "a1300000000000a0",
+  "type": "tab",
+  "label": "Consola II16 - API REST",
+  "disabled": false,
+  "info": "API REST en los dos sentidos (etapa 13):\nA) Node-RED expone /api/partidas, /api/ranking, /api/estadisticas y /api/log (leen de MongoDB).\nB) Node-RED lee http://<ip de la consola>/api/estado cada 10 s y lo muestra en el dashboard /dashboard/api-rest.\nDocumentacion: Plan/etapa13-api-rest-y-temporizadores/API-REST.md",
+  "env": []
+ },
+ {
+  "id": "a1300000000000b0",
+  "type": "ui-page",
+  "name": "API REST",
+  "ui": "c0501e0000000004",
+  "path": "/api-rest",
+  "icon": "api",
+  "layout": "grid",
+  "theme": "c0501e0000000005",
+  "breakpoints": [
+   {
+    "name": "Default",
+    "px": "0",
+    "cols": "3"
+   },
+   {
+    "name": "Tablet",
+    "px": "576",
+    "cols": "6"
+   },
+   {
+    "name": "Small Desktop",
+    "px": "768",
+    "cols": "9"
+   },
+   {
+    "name": "Desktop",
+    "px": "1024",
+    "cols": "12"
+   }
+  ],
+  "order": 3,
+  "className": "",
+  "visible": "true",
+  "disabled": "false"
+ },
+ {
+  "id": "a1300000000000b1",
+  "type": "ui-group",
+  "name": "Estado de la consola (REST)",
+  "page": "a1300000000000b0",
+  "width": "6",
+  "height": "1",
+  "order": 1,
+  "showTitle": false,
+  "className": "",
+  "visible": "true",
+  "disabled": "false",
+  "groupType": "default"
+ },
+ {
+  "id": "a1300000000000b2",
+  "type": "ui-group",
+  "name": "Partidas (REST)",
+  "page": "a1300000000000b0",
+  "width": "6",
+  "height": "1",
+  "order": 2,
+  "showTitle": false,
+  "className": "",
+  "visible": "true",
+  "disabled": "false",
+  "groupType": "default"
+ },
+ {
+  "id": "a130000000000001",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "API REST de la consola II16 (2 bloques)",
+  "x": 330,
+  "y": 40,
+  "info": "Este flujo usa API REST en los DOS sentidos:\nA) Node-RED EXPONE una API REST propia (nodos http in / http response) que lee de MongoDB: /api/partidas, /api/ranking, /api/estadisticas y /api/log.\nB) Node-RED CONSUME la API REST de la consola ESP32: cada 10 s hace GET http://<ip>/api/estado y lo muestra en el dashboard (pagina \"API REST\").\nDocumentacion: Plan/etapa13-api-rest-y-temporizadores/API-REST.md",
+  "wires": []
+ },
+ {
+  "id": "a130000000000002",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "BLOQUE A - Node-RED expone la API REST (GET /api/...)",
+  "x": 330,
+  "y": 80,
+  "info": "Cada endpoint sigue el mismo esquema:\nhttp in -> funcion que VALIDA los parametros (salida 2 = error 400 con {\"error\":...}) -> nodo mongodb4 (find o aggregate) -> funcion que da formato (JSON o CSV) -> http response.\nSi MongoDB falla, el nodo catch del final responde 503.\nLas fechas se interpretan en UTC (YYYY-MM-DD) y las respuestas JSON llevan fechas ISO 8601.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000003",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "/api/partidas",
+  "x": 250,
+  "y": 126,
+  "info": "GET /api/partidas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&formato=json|csv&jugador=<nombre>\nTambien ?rango=dia|semana|mes|todo. Por defecto: ultimos 7 dias, JSON.\nLee la coleccion \"partidas\" de MongoDB filtrando por el campo fecha. Con formato=csv devuelve text/csv con Content-Disposition (descarga) y columnas planas.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000004",
+  "type": "http in",
+  "z": "a1300000000000a0",
+  "name": "GET /api/partidas",
+  "x": 130,
+  "y": 160,
+  "url": "/api/partidas",
+  "method": "get",
+  "upload": false,
+  "swaggerDoc": "",
+  "wires": [
+   [
+    "a130000000000005"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000005",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Validar parametros (partidas)",
+  "x": 370,
+  "y": 160,
+  "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nconst formato = leer('formato') || 'json';\nif (formato !== 'json' && formato !== 'csv') throw new Error('formato debe ser json o csv');\nconst jugador = leer('jugador');\nif (jugador !== undefined && jugador.length > 40) throw new Error('jugador demasiado largo (maximo 40 caracteres)');\nconst filtro = { fecha: filtroFecha(r) };\n// Busqueda sin tildes ni mayusculas: se quitan las tildes del texto y cada vocal/n se convierte en una clase [aáàäâã...]\nconst CLASES = { a: 'aAáÁàÀäÄâÂãÃ', e: 'eEéÉèÈëËêÊ', i: 'iIíÍìÌïÏîÎ', o: 'oOóÓòÒöÖôÔõÕ', u: 'uUúÚùÙüÜûÛ', n: 'nNñÑ' };\nconst sinTildes = jugador ? jugador.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').normalize('NFC') : '';\nconst patron = Array.from(sinTildes).map((c) => { const k = c.toLowerCase(); return CLASES[k] ? '[' + CLASES[k] + ']' : c.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); }).join('');\nif (jugador) { const re = new RegExp('^' + patron + '$', 'i');\n               filtro.$or = [{ 'cazador.nombre': re }, { 'pajaro.nombre': re }]; }\nmsg.api = { desde: r.desde, hasta: r.hasta, rango: r.rango, formato, jugador: jugador || null };\nmsg.payload = [ filtro, { sort: { fecha: formato === 'csv' ? 1 : -1 }, limit: 5000, projection: { _id: 0 } } ];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000006"
+   ],
+   [
+    "a130000000000008"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000006",
+  "type": "mongodb4",
+  "z": "a1300000000000a0",
+  "name": "find partidas (partidas)",
+  "x": 640,
+  "y": 160,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "wires": [
+   [
+    "a130000000000007"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000007",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Dar formato (partidas)",
+  "x": 880,
+  "y": 160,
+  "func": "// JSON (por defecto) o CSV descargable (formato=csv)\nconst a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nif (a.formato === 'csv') {\n    const cols = ['fecha', 'partida_id', 'escenario', 'duracion_s', 'duracion_real_s', 'motivo', 'ganador', 'valida',\n                  'cazador', 'puntos_cazador', 'impactos', 'disparos', 'precision_pct',\n                  'pajaro', 'puntos_pajaro', 'vidas_restantes', 'segundos_vivo',\n                  'paquetes_mando_cazador', 'perdidos_mando_cazador', 'paquetes_mando_pajaro', 'perdidos_mando_pajaro'];\n    const g = (o, ...ks) => ks.reduce((x, k) => (x === undefined || x === null ? undefined : x[k]), o);\n    const celda = (v) => { if (v === undefined || v === null) return '';\n        if (v instanceof Date) v = v.toISOString();\n        let s = String(v);\n        if (/^[=+\\-@\\t\\r]/.test(s) && isNaN(Number(s))) s = \"'\" + s;      // evita inyeccion de formulas en Excel\n        return /[\",\\r\\n]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s; };\n    const filas = docs.map((p) => [ p.fecha, p.partida_id, p.escenario, p.duracion_s, p.duracion_real_s, p.motivo, p.ganador, p.valida,\n        g(p, 'cazador', 'nombre'), g(p, 'cazador', 'puntos'), g(p, 'cazador', 'impactos'), g(p, 'cazador', 'disparos'), g(p, 'cazador', 'precision_pct'),\n        g(p, 'pajaro', 'nombre'), g(p, 'pajaro', 'puntos'), g(p, 'pajaro', 'vidas_restantes'), g(p, 'pajaro', 'segundos_vivo'),\n        g(p, 'mandos', 'cazador', 'paquetes'), g(p, 'mandos', 'cazador', 'perdidos'), g(p, 'mandos', 'pajaro', 'paquetes'), g(p, 'mandos', 'pajaro', 'perdidos') ].map(celda).join(','));\n    msg.payload = '﻿' + [cols.join(',')].concat(filas).join('\\r\\n') + '\\r\\n';     // BOM para que Excel lea las tildes\n    msg.headers = { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',\n                    'Content-Disposition': 'attachment; filename=\"partidas_' + a.desde + '_' + a.hasta + '.csv\"' };\n} else {\n    msg.payload = { desde: a.desde, hasta: a.hasta, jugador: a.jugador, total: docs.length, partidas: docs };\n    msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n}\nmsg.statusCode = 200;\nnode.status({ fill: 'green', shape: 'dot', text: a.formato + ': ' + docs.length + ' partidas' });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000008"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000008",
+  "type": "http response",
+  "z": "a1300000000000a0",
+  "name": "Responder /api/partidas",
+  "x": 1100,
+  "y": 160,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "a130000000000009",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "/api/ranking",
+  "x": 250,
+  "y": 346,
+  "info": "GET /api/ranking?papel=general|cazador|pajaro&limite=10\nMismo criterio que el ranking del dashboard (solo partidas validas): general = victorias y puntos totales; cazador/pajaro = mejor puntuacion en ese papel.",
+  "wires": []
+ },
+ {
+  "id": "a13000000000000a",
+  "type": "http in",
+  "z": "a1300000000000a0",
+  "name": "GET /api/ranking",
+  "x": 130,
+  "y": 380,
+  "url": "/api/ranking",
+  "method": "get",
+  "upload": false,
+  "swaggerDoc": "",
+  "wires": [
+   [
+    "a13000000000000b"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000000b",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Validar parametros (ranking)",
+  "x": 370,
+  "y": 380,
+  "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst papel = leer('papel') || 'general';\nif (!['general', 'cazador', 'pajaro'].includes(papel)) throw new Error('papel debe ser general, cazador o pajaro');\nconst limite = entero('limite', 10, 1, 100);\n// Mismo criterio que el ranking del dashboard (flujo \"BD y dashboards\", nodo \"5 consultas\"): solo partidas validas\nconst valida = { $match: { valida: { $ne: false } } };\nlet pipeline;\nif (papel === 'cazador') pipeline = [ valida,\n    { $group: { _id: '$cazador.nombre', mejor: { $max: '$cazador.puntos' }, media: { $avg: '$cazador.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                impactos: { $sum: '$cazador.impactos' }, disparos: { $sum: { $ifNull: ['$cazador.disparos', 0] } } } },\n    { $sort: { mejor: -1 } }, { $limit: limite } ];\nelse if (papel === 'pajaro') pipeline = [ valida,\n    { $group: { _id: '$pajaro.nombre', mejor: { $max: '$pajaro.puntos' }, media: { $avg: '$pajaro.puntos' }, partidas: { $sum: 1 },\n                victorias: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } }, vivo_medio: { $avg: '$pajaro.segundos_vivo' } } },\n    { $sort: { mejor: -1 } }, { $limit: limite } ];\nelse pipeline = [ valida,\n    { $project: { fecha: 1, ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                             { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n    { $unwind: '$j' },\n    { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                puntos_total: { $sum: '$j.puntos' }, ultima: { $max: '$fecha' } } },\n    { $sort: { victorias: -1, puntos_total: -1 } }, { $limit: limite } ];\nmsg.api = { papel, limite };\nmsg.payload = [pipeline];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000000c"
+   ],
+   [
+    "a13000000000000e"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000000c",
+  "type": "mongodb4",
+  "z": "a1300000000000a0",
+  "name": "aggregate partidas (ranking)",
+  "x": 640,
+  "y": 380,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "wires": [
+   [
+    "a13000000000000d"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000000d",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Dar formato (ranking)",
+  "x": 880,
+  "y": 380,
+  "func": "const a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nconst r1 = (x) => (x === null || x === undefined ? null : Math.round(x * 10) / 10);\nconst criterio = { general: 'victorias y, en empate, puntos totales', cazador: 'mejor puntuacion como cazador', pajaro: 'mejor puntuacion como pajaro' }[a.papel];\nconst ranking = docs.map((d, i) => {\n    const o = { posicion: i + 1, jugador: d._id };\n    if (a.papel === 'general') Object.assign(o, { partidas: d.partidas, victorias: d.victorias, puntos_total: d.puntos_total, ultima_partida: d.ultima });\n    else Object.assign(o, { mejor_puntuacion: d.mejor, media_puntos: r1(d.media), partidas: d.partidas, victorias: d.victorias },\n        a.papel === 'cazador' ? { impactos: d.impactos, disparos: d.disparos } : { segundos_vivo_medio: r1(d.vivo_medio) });\n    return o; });\nmsg.payload = { papel: a.papel, criterio, limite: a.limite, total: ranking.length, ranking };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: a.papel + ': ' + ranking.length });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000000e"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000000e",
+  "type": "http response",
+  "z": "a1300000000000a0",
+  "name": "Responder /api/ranking",
+  "x": 1100,
+  "y": 380,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "a13000000000000f",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "/api/estadisticas",
+  "x": 250,
+  "y": 566,
+  "info": "GET /api/estadisticas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD  (o ?rango=dia|semana|mes|todo)\nUn unico aggregate con $facet: numero de partidas, victorias por papel y media / desviacion tipica / maximo / minimo de los puntos de cada papel y de la precision.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000010",
+  "type": "http in",
+  "z": "a1300000000000a0",
+  "name": "GET /api/estadisticas",
+  "x": 130,
+  "y": 600,
+  "url": "/api/estadisticas",
+  "method": "get",
+  "upload": false,
+  "swaggerDoc": "",
+  "wires": [
+   [
+    "a130000000000011"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000011",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Validar parametros (estadisticas)",
+  "x": 370,
+  "y": 600,
+  "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nmsg.api = { desde: r.desde, hasta: r.hasta, rango: r.rango };\nmsg.payload = [[ { $match: { fecha: filtroFecha(r) } },\n    { $facet: {\n        total: [ { $count: 'n' } ],\n        validas: [ { $match: { valida: { $ne: false } } },\n            { $group: { _id: null, partidas: { $sum: 1 },\n                gana_cazador: { $sum: { $cond: [{ $eq: ['$ganador', 'cazador'] }, 1, 0] } },\n                gana_pajaro: { $sum: { $cond: [{ $eq: ['$ganador', 'pajaro'] }, 1, 0] } },\n                puntos_cazador_media: { $avg: '$cazador.puntos' }, puntos_cazador_desv: { $stdDevPop: '$cazador.puntos' },\n                puntos_cazador_max: { $max: '$cazador.puntos' }, puntos_cazador_min: { $min: '$cazador.puntos' },\n                puntos_pajaro_media: { $avg: '$pajaro.puntos' }, puntos_pajaro_desv: { $stdDevPop: '$pajaro.puntos' },\n                puntos_pajaro_max: { $max: '$pajaro.puntos' }, puntos_pajaro_min: { $min: '$pajaro.puntos' },\n                precision_media: { $avg: '$cazador.precision_pct' }, precision_desv: { $stdDevPop: '$cazador.precision_pct' },\n                precision_max: { $max: '$cazador.precision_pct' }, precision_min: { $min: '$cazador.precision_pct' },\n                duracion_media: { $avg: '$duracion_real_s' } } } ] } } ]];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000012"
+   ],
+   [
+    "a130000000000014"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000012",
+  "type": "mongodb4",
+  "z": "a1300000000000a0",
+  "name": "aggregate partidas (estadisticas)",
+  "x": 640,
+  "y": 600,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "partidas",
+  "operation": "aggregate",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "wires": [
+   [
+    "a130000000000013"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000013",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Dar formato (estadisticas)",
+  "x": 880,
+  "y": 600,
+  "func": "const a = msg.api, res = (Array.isArray(msg.payload) && msg.payload[0]) || {};\nconst total = (res.total && res.total[0] && res.total[0].n) || 0;\nconst s = (res.validas && res.validas[0]) || null;\nconst r2 = (x) => (x === null || x === undefined ? null : Math.round(x * 100) / 100);\nconst bloque = (p) => s ? { media: r2(s[p + '_media']), desviacion_tipica: r2(s[p + '_desv']), maximo: s[p + '_max'], minimo: s[p + '_min'] }\n                        : { media: null, desviacion_tipica: null, maximo: null, minimo: null };\nmsg.payload = { desde: a.desde, hasta: a.hasta, partidas_totales: total, partidas_validas: s ? s.partidas : 0,\n    victorias: { cazador: s ? s.gana_cazador : 0, pajaro: s ? s.gana_pajaro : 0 },\n    puntos_cazador: bloque('puntos_cazador'), puntos_pajaro: bloque('puntos_pajaro'), precision_pct: bloque('precision'),\n    duracion_media_s: s ? r2(s.duracion_media) : null,\n    nota: 'Estadisticas sobre partidas validas; desviacion tipica poblacional' };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: (s ? s.partidas : 0) + ' partidas' });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000014"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000014",
+  "type": "http response",
+  "z": "a1300000000000a0",
+  "name": "Responder /api/estadisticas",
+  "x": 1100,
+  "y": 600,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "a130000000000015",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "/api/log",
+  "x": 250,
+  "y": 786,
+  "info": "GET /api/log?desde&hasta  (o ?rango=...)&limite=100&tipo=<opcional>\nUltimos eventos de la coleccion log_eventos (mas recientes primero). limite entre 1 y 1000.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000016",
+  "type": "http in",
+  "z": "a1300000000000a0",
+  "name": "GET /api/log",
+  "x": 130,
+  "y": 820,
+  "url": "/api/log",
+  "method": "get",
+  "upload": false,
+  "swaggerDoc": "",
+  "wires": [
+   [
+    "a130000000000017"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000017",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Validar parametros (log)",
+  "x": 370,
+  "y": 820,
+  "func": "// --- Parametros comunes de la API (se repite en cada validador; fechas en UTC) ---\nconst q = (msg.req && msg.req.query) || {};\nconst fallo = (txt) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\n                         msg.payload = { error: txt }; return [null, msg]; };\nconst DIA = 86400000;\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst esFecha = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && iso(new Date(s + 'T00:00:00Z')) === s;\nconst leer = (k) => { const v = q[k]; if (v === undefined || v === '') return undefined;\n                      if (typeof v !== 'string') throw new Error('El parametro \"' + k + '\" esta repetido o mal formado'); return v; };\nconst sumar = (s, dias) => iso(new Date(new Date(s + 'T00:00:00Z').getTime() + dias * DIA));\nfunction rangoFechas() {          // devuelve {desde, hasta, rango} como YYYY-MM-DD (por defecto: ultimos 7 dias)\n    const rango = leer('rango'), d = leer('desde'), h = leer('hasta');\n    const hoy = iso(new Date());\n    if (rango !== undefined) {\n        if (d !== undefined || h !== undefined) throw new Error('Usa \"rango\" o \"desde/hasta\", no los dos a la vez');\n        const r = { dia: [hoy, hoy], semana: [sumar(hoy, -6), hoy], mes: [sumar(hoy, -29), hoy], todo: ['2000-01-01', hoy] }[rango];\n        if (!r) throw new Error('rango debe ser dia, semana, mes o todo');\n        return { desde: r[0], hasta: r[1], rango };\n    }\n    if (d !== undefined && !esFecha(d)) throw new Error('desde debe tener el formato YYYY-MM-DD (fecha real)');\n    if (h !== undefined && !esFecha(h)) throw new Error('hasta debe tener el formato YYYY-MM-DD (fecha real)');\n    let desde = d, hasta = h;\n    if (hasta === undefined) hasta = hoy;\n    if (desde === undefined) desde = sumar(hasta, -6);\n    if (desde > hasta) throw new Error('desde no puede ser posterior a hasta');\n    return { desde, hasta, rango: null };\n}\nconst filtroFecha = (r) => ({ $gte: new Date(r.desde + 'T00:00:00Z'), $lt: new Date(new Date(r.hasta + 'T00:00:00Z').getTime() + DIA) });\nconst entero = (k, def, min, max) => { const v = leer(k); if (v === undefined) return def;\n    if (!/^\\d+$/.test(v) || +v < min || +v > max) throw new Error(k + ' debe ser un entero entre ' + min + ' y ' + max); return +v; };\n\ntry {\nconst r = rangoFechas();\nconst limite = entero('limite', 100, 1, 1000);\nconst tipo = leer('tipo');\nif (tipo !== undefined && !/^[a-z_]{1,40}$/.test(tipo)) throw new Error('tipo debe ser un nombre de evento (letras minusculas y _)');\nconst filtro = { fecha: filtroFecha(r) };\nif (tipo) filtro.tipo = tipo;\nmsg.api = { desde: r.desde, hasta: r.hasta, limite, tipo: tipo || null };\nmsg.payload = [ filtro, { sort: { fecha: -1 }, limit: limite, projection: { _id: 0 } } ];\nreturn [msg, null];\n} catch (e) { return fallo(e.message); }",
+  "outputs": 2,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000018"
+   ],
+   [
+    "a13000000000001a"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000018",
+  "type": "mongodb4",
+  "z": "a1300000000000a0",
+  "name": "find log_eventos (log)",
+  "x": 640,
+  "y": 820,
+  "clientNode": "c0501e0000000003",
+  "mode": "collection",
+  "collection": "log_eventos",
+  "operation": "find",
+  "output": "toArray",
+  "maxTimeMS": "0",
+  "handleDocId": false,
+  "wires": [
+   [
+    "a130000000000019"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000019",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Dar formato (log)",
+  "x": 880,
+  "y": 820,
+  "func": "const a = msg.api, docs = Array.isArray(msg.payload) ? msg.payload : [];\nmsg.payload = { desde: a.desde, hasta: a.hasta, limite: a.limite, tipo: a.tipo, total: docs.length, eventos: docs };\nmsg.statusCode = 200; msg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nnode.status({ fill: 'green', shape: 'dot', text: docs.length + ' eventos' });\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000001a"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000001a",
+  "type": "http response",
+  "z": "a1300000000000a0",
+  "name": "Responder /api/log",
+  "x": 1100,
+  "y": 820,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "a13000000000001b",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "Si MongoDB falla -> 503",
+  "x": 250,
+  "y": 930,
+  "info": "El nodo catch recoge los errores de los 4 nodos mongodb4 (BD caida, consulta rechazada...) y responde 503 con JSON {\"error\":...}.",
+  "wires": []
+ },
+ {
+  "id": "a13000000000001c",
+  "type": "catch",
+  "z": "a1300000000000a0",
+  "name": "Error de MongoDB",
+  "x": 130,
+  "y": 970,
+  "scope": [
+   "a130000000000006",
+   "a13000000000000c",
+   "a130000000000012",
+   "a130000000000018"
+  ],
+  "uncaught": false,
+  "wires": [
+   [
+    "a13000000000001d"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000001d",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Preparar 503",
+  "x": 370,
+  "y": 970,
+  "func": "node.warn('MongoDB: ' + (msg.error && msg.error.message));\nif (!msg.res) return null;                       // si no viene de una peticion HTTP, no hay a quien responder\nmsg.statusCode = 503;\nmsg.headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = { error: 'Base de datos no disponible, vuelve a intentarlo en unos segundos' };\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000001e"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000001e",
+  "type": "http response",
+  "z": "a1300000000000a0",
+  "name": "Responder 503",
+  "x": 640,
+  "y": 970,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "a13000000000001f",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "BLOQUE B - Node-RED CONSUME la API REST de la consola (GET /api/estado cada 10 s)",
+  "x": 330,
+  "y": 1080,
+  "info": "La consola ESP32 sirve http://<ip>/api/estado (JSON con fase, version, RSSI, heap, mandos...).\nLa IP NO va fija: la consola la publica por MQTT (II16/juego/conexion, II16/juego/estado y Wifi.IP de II16/<CHIPID>/datos) y se guarda en el contexto de flujo \"consola_ip\".\nSi todavia no se conoce, se usa la IP por defecto del nodo \"Preparar peticion\" (constante IP_POR_DEFECTO).\nTimeout de 3 s: si la consola no responde, el dashboard muestra \"sin respuesta\" y no se rompe nada.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000020",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "1) Aprender la IP de la consola por MQTT",
+  "x": 330,
+  "y": 1122,
+  "info": "Tres suscripciones al broker de la consola (las mismas que usa el flujo principal). Se guarda la ultima IP valida en flow.consola_ip.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000021",
+  "type": "mqtt in",
+  "z": "a1300000000000a0",
+  "name": "II16/juego/conexion",
+  "x": 160,
+  "y": 1170,
+  "topic": "II16/juego/conexion",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "a130000000000024"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000022",
+  "type": "mqtt in",
+  "z": "a1300000000000a0",
+  "name": "II16/juego/estado",
+  "x": 160,
+  "y": 1220,
+  "topic": "II16/juego/estado",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "a130000000000024"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000023",
+  "type": "mqtt in",
+  "z": "a1300000000000a0",
+  "name": "II16/+/datos",
+  "x": 160,
+  "y": 1270,
+  "topic": "II16/+/datos",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "c0501e0000000002",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "wires": [
+   [
+    "a130000000000024"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000024",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Guardar IP de la consola",
+  "x": 420,
+  "y": 1220,
+  "func": "// Busca la IP en el mensaje: ip / IP (conexion y estado) o Wifi.IP (datos de la consola)\nconst d = msg.payload;\nif (!d || typeof d !== 'object') return null;\nif (d.online === false) return null;                          // LWT: no trae IP\nconst ip = d.ip || d.IP || (d.Wifi && d.Wifi.IP);\nif (typeof ip !== 'string' || !/^(\\d{1,3}\\.){3}\\d{1,3}$/.test(ip) || ip === '0.0.0.0') return null;\nif (flow.get('consola_ip') !== ip) {\n    flow.set('consola_ip', ip);\n    node.status({ fill: 'green', shape: 'dot', text: 'IP de la consola: ' + ip });\n}\nreturn null;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": []
+ },
+ {
+  "id": "a130000000000025",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "2) Pedir /api/estado cada 10 s",
+  "x": 330,
+  "y": 1345,
+  "info": "inject (cada 10 s y 3 s tras desplegar) -> prepara la URL -> http request GET con timeout de 3 s -> interpreta la respuesta -> tarjeta del dashboard. El boton \"Leer ahora\" de la tarjeta tambien lanza la lectura.",
+  "wires": []
+ },
+ {
+  "id": "a130000000000026",
+  "type": "inject",
+  "z": "a1300000000000a0",
+  "name": "Cada 10 s",
+  "x": 150,
+  "y": 1390,
+  "props": [
+   {
+    "p": "topic",
+    "vt": "str"
+   }
+  ],
+  "repeat": "10",
+  "crontab": "",
+  "once": true,
+  "onceDelay": "3",
+  "topic": "lectura",
+  "wires": [
+   [
+    "a130000000000027"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000027",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Preparar peticion",
+  "x": 380,
+  "y": 1390,
+  "func": "// IP de la consola: la que ha publicado por MQTT; si no se conoce, la de por defecto (configurable aqui)\nconst IP_POR_DEFECTO = '192.168.150.152';\nconst ip = flow.get('consola_ip') || IP_POR_DEFECTO;\nmsg.consola_ip = ip;\nmsg.ip_origen = flow.get('consola_ip') ? 'MQTT' : 'por defecto';\nmsg.url = 'http://' + ip + '/api/estado';\nmsg.requestTimeout = 3000;                       // timeout corto: 3 s\ndelete msg.payload;\nreturn msg;",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a130000000000028"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000028",
+  "type": "http request",
+  "z": "a1300000000000a0",
+  "name": "GET /api/estado de la consola",
+  "x": 620,
+  "y": 1390,
+  "method": "GET",
+  "ret": "obj",
+  "paytoqs": "ignore",
+  "url": "",
+  "tls": "",
+  "persist": false,
+  "proxy": "",
+  "insecureHTTPParser": false,
+  "authType": "",
+  "senderr": false,
+  "headers": [],
+  "wires": [
+   [
+    "a130000000000029"
+   ]
+  ]
+ },
+ {
+  "id": "a130000000000029",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Interpretar respuesta",
+  "x": 870,
+  "y": 1390,
+  "func": "// Respuesta del http request -> estado para el dashboard\nconst d = msg.payload;\nlet est;\nif (msg.statusCode === 200 && d && typeof d === 'object' && d.consola) {\n    est = { ok: true, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(), estado: d };\n    flow.set('estado_rest_ok', est);\n    node.status({ fill: 'green', shape: 'dot', text: d.fase + ' - v' + d.version + ' - ' + d.rssi + ' dBm' });\n} else {\n    est = { ok: false, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(),\n            motivo: (typeof msg.statusCode === 'number' ? 'HTTP ' + msg.statusCode + ' (respuesta no valida)' : 'sin respuesta (' + msg.statusCode + ')'), ultimo: flow.get('estado_rest_ok') || null };\n    node.status({ fill: 'yellow', shape: 'ring', text: 'respuesta no valida' });\n}\nreturn { topic: 'estado_rest', payload: est };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000002c"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000002a",
+  "type": "catch",
+  "z": "a1300000000000a0",
+  "name": "Sin respuesta (timeout / red)",
+  "x": 380,
+  "y": 1460,
+  "scope": [
+   "a130000000000028"
+  ],
+  "uncaught": false,
+  "wires": [
+   [
+    "a13000000000002b"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000002b",
+  "type": "function",
+  "z": "a1300000000000a0",
+  "name": "Marcar \"sin respuesta\"",
+  "x": 620,
+  "y": 1460,
+  "func": "// Timeout, conexion rechazada, consola apagada...: no se rompe nada, solo se avisa en el dashboard\nconst e = msg.error || {};\nconst est = { ok: false, ip: msg.consola_ip, origen_ip: msg.ip_origen, hora: new Date().toISOString(),\n              motivo: 'sin respuesta (' + (e.message || msg.payload || 'error') + ')', ultimo: flow.get('estado_rest_ok') || null };\nnode.status({ fill: 'red', shape: 'ring', text: 'sin respuesta de ' + msg.consola_ip });\nreturn { topic: 'estado_rest', payload: est };",
+  "outputs": 1,
+  "timeout": 0,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "wires": [
+   [
+    "a13000000000002c"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000002c",
+  "type": "ui-template",
+  "z": "a1300000000000a0",
+  "name": "Tarjeta: estado de la consola (REST)",
+  "x": 1130,
+  "y": 1420,
+  "group": "a1300000000000b1",
+  "page": "",
+  "ui": "",
+  "order": 1,
+  "width": "0",
+  "height": "0",
+  "head": "",
+  "format": "<template>\n  <v-card variant=\"outlined\" class=\"pa-4\">\n    <div class=\"d-flex align-center mb-2\">\n      <span class=\"text-h6\">Consola leída por REST</span>\n      <v-spacer></v-spacer>\n      <v-chip v-if=\"!e\" size=\"small\">esperando la primera lectura…</v-chip>\n      <v-chip v-else-if=\"e.ok\" color=\"success\" size=\"small\">respondiendo</v-chip>\n      <v-chip v-else color=\"error\" size=\"small\">sin respuesta</v-chip>\n    </div>\n    <div class=\"text-caption mb-3\" v-if=\"e\">GET http://{{ e.ip }}/api/estado · IP por {{ e.origen_ip }} · última lectura {{ hora(e.hora) }}</div>\n    <div v-if=\"e && !e.ok\" class=\"text-body-2 mb-2\">\n      <b>{{ e.motivo }}</b>\n      <span v-if=\"e.ultimo\"> · último dato bueno de las {{ hora(e.ultimo.hora) }}</span>\n    </div>\n    <table class=\"rest-tabla\" v-if=\"s\">\n      <tbody>\n        <tr><td>Consola</td><td>{{ s.consola }} (versión {{ s.version }})</td></tr>\n        <tr><td>Fase de la partida</td><td><b>{{ s.fase }}</b> · quedan {{ s.restante_s }} s</td></tr>\n        <tr><td>Jugadores</td><td>🎯 {{ s.cazador }} ({{ s.puntos_cazador }}) · 🐦 {{ s.pajaro }} ({{ s.puntos_pajaro }}) · {{ s.escenario }}</td></tr>\n        <tr><td>Mando cazador</td><td>{{ mando(s.mandos && s.mandos.cazador) }}</td></tr>\n        <tr><td>Mando pájaro</td><td>{{ mando(s.mandos && s.mandos.pajaro) }}</td></tr>\n        <tr><td>WiFi (RSSI)</td><td>{{ s.rssi }} dBm</td></tr>\n        <tr><td>Memoria libre (heap)</td><td>{{ Math.round(s.heap / 1024) }} kB</td></tr>\n        <tr><td>Encendida desde hace</td><td>{{ uptime(s.uptime_s) }}</td></tr>\n        <tr><td>FOTA · navegadores</td><td>{{ s.fota }} · {{ s.navegadores }}</td></tr>\n      </tbody>\n    </table>\n    <div class=\"mt-3 d-flex align-center\" style=\"gap:8px\">\n      <v-btn size=\"small\" variant=\"tonal\" color=\"primary\" @click=\"send({ topic: 'lectura' })\">Leer ahora</v-btn>\n      <a v-if=\"s\" :href=\"s.url\" target=\"_blank\" class=\"text-caption\">abrir la consola</a>\n    </div>\n  </v-card>\n</template>\n\n<script>\nexport default {\n  data() { return { e: null }; },\n  computed: { s() { const e = this.e; return e ? (e.ok ? e.estado : (e.ultimo && e.ultimo.estado)) : null; } },\n  watch: { msg(m) { this.recibir(m); } },\n  mounted() {\n    this.$socket.on('msg-input:' + this.id, this.recibir);\n    if (this.msg) this.recibir(this.msg);\n  },\n  unmounted() { this.$socket.off('msg-input:' + this.id, this.recibir); },\n  methods: {\n    recibir(m) { if (m && m.topic === 'estado_rest' && m.payload) this.e = m.payload; },\n    hora(t) { return t ? new Date(t).toLocaleTimeString('es-ES') : ''; },\n    mando(m) { return m ? (m.conectado ? 'conectado' : 'desconectado') + ' · versión ' + m.version + ' · ' + m.id + (m.virtual ? ' (virtual)' : '') : '—'; },\n    uptime(s) { s = s || 0; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + ' h ' : '') + m + ' min ' + (s % 60) + ' s'; }\n  }\n};\n</script>\n<style>\n.rest-tabla { width: 100%; border-collapse: collapse; font-size: 0.9rem; }\n.rest-tabla td, .rest-tabla th { padding: 4px 8px; border-bottom: 1px solid rgba(128,128,128,.25); text-align: left; vertical-align: top; }\n.rest-tabla td:first-child { font-weight: 600; white-space: nowrap; }\n</style>\n",
+  "storeOutMessages": true,
+  "passthru": false,
+  "resendOnRefresh": true,
+  "templateScope": "local",
+  "className": "",
+  "wires": [
+   [
+    "a130000000000027"
+   ]
+  ]
+ },
+ {
+  "id": "a13000000000002d",
+  "type": "ui-template",
+  "z": "a1300000000000a0",
+  "name": "Descarga CSV y estadisticas (REST)",
+  "x": 1130,
+  "y": 1500,
+  "group": "a1300000000000b2",
+  "page": "",
+  "ui": "",
+  "order": 1,
+  "width": "0",
+  "height": "0",
+  "head": "",
+  "format": "<template>\n  <v-card variant=\"outlined\" class=\"pa-4\">\n    <div class=\"text-h6 mb-2\">Partidas por la API REST de Node-RED</div>\n    <div class=\"text-caption mb-2\">Elige el rango y descarga las partidas guardadas en MongoDB (GET /api/partidas).</div>\n    <v-btn-toggle v-model=\"rango\" mandatory density=\"compact\" color=\"primary\" class=\"mb-3\">\n      <v-btn v-for=\"r in rangos\" :key=\"r.v\" :value=\"r.v\" size=\"small\">{{ r.t }}</v-btn>\n    </v-btn-toggle>\n    <div class=\"d-flex flex-wrap mb-4\" style=\"gap:8px\">\n      <v-btn size=\"small\" color=\"primary\" :href=\"url('csv')\" download>⬇ Descargar CSV</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" :href=\"url('json')\" target=\"_blank\">Ver JSON</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" href=\"/api/ranking?papel=general\" target=\"_blank\">Ranking JSON</v-btn>\n      <v-btn size=\"small\" variant=\"tonal\" :href=\"'/api/log?rango=' + rango + '&limite=100'\" target=\"_blank\">Log JSON</v-btn>\n    </div>\n    <div class=\"d-flex align-center mb-1\">\n      <span class=\"text-subtitle-1 font-weight-bold\">Estadísticas ({{ rango }})</span>\n      <v-spacer></v-spacer>\n      <span class=\"text-caption\">{{ est ? est.desde + ' → ' + est.hasta : '' }}</span>\n    </div>\n    <div v-if=\"error\" class=\"text-error text-body-2\">{{ error }}</div>\n    <template v-if=\"est\">\n      <div class=\"text-body-2 mb-2\">\n        {{ est.partidas_validas }} partidas válidas ({{ est.partidas_totales }} en total) ·\n        gana el cazador {{ est.victorias.cazador }} · gana el pájaro {{ est.victorias.pajaro }} ·\n        duración media {{ est.duracion_media_s === null ? '—' : est.duracion_media_s + ' s' }}\n      </div>\n      <table class=\"rest-tabla\">\n        <thead><tr><th>Magnitud</th><th>Media</th><th>Desv. típica</th><th>Máximo</th><th>Mínimo</th></tr></thead>\n        <tbody>\n          <tr v-for=\"f in filas\" :key=\"f.t\"><td>{{ f.t }}</td><td>{{ v(f.d.media) }}</td><td>{{ v(f.d.desviacion_tipica) }}</td><td>{{ v(f.d.maximo) }}</td><td>{{ v(f.d.minimo) }}</td></tr>\n        </tbody>\n      </table>\n    </template>\n  </v-card>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { rango: 'semana', est: null, error: '',\n             rangos: [ { v: 'dia', t: 'Hoy' }, { v: 'semana', t: 'Semana' }, { v: 'mes', t: 'Mes' }, { v: 'todo', t: 'Todo' } ] };\n  },\n  computed: {\n    filas() { const e = this.est; return e ? [ { t: 'Puntos cazador', d: e.puntos_cazador }, { t: 'Puntos pájaro', d: e.puntos_pajaro }, { t: 'Precisión (%)', d: e.precision_pct } ] : []; }\n  },\n  watch: { rango() { this.cargar(); } },\n  mounted() { this.cargar(); },\n  methods: {\n    url(f) { return '/api/partidas?rango=' + this.rango + '&formato=' + f; },\n    v(x) { return x === null || x === undefined ? '—' : x; },\n    async cargar() {\n      this.error = '';\n      try {\n        const r = await fetch('/api/estadisticas?rango=' + this.rango);       // la propia API REST de Node-RED\n        if (!r.ok) throw new Error('HTTP ' + r.status);\n        this.est = await r.json();\n      } catch (e) { this.error = 'No se pudieron leer las estadísticas: ' + e.message; }\n    }\n  }\n};\n</script>\n<style>\n.rest-tabla { width: 100%; border-collapse: collapse; font-size: 0.9rem; }\n.rest-tabla td, .rest-tabla th { padding: 4px 8px; border-bottom: 1px solid rgba(128,128,128,.25); text-align: left; vertical-align: top; }\n.rest-tabla td:first-child { font-weight: 600; white-space: nowrap; }\n</style>\n",
+  "storeOutMessages": true,
+  "passthru": false,
+  "resendOnRefresh": true,
+  "templateScope": "local",
+  "className": "",
+  "wires": []
+ },
+ {
+  "id": "a13000000000002e",
+  "type": "comment",
+  "z": "a1300000000000a0",
+  "name": "3) Dashboard \"API REST\" (/dashboard/api-rest)",
+  "x": 1130,
+  "y": 1345,
+  "info": "Tarjeta con el estado leido por REST y, en la misma pagina, descarga de CSV con selector de rango y tabla de estadisticas (que se pide a /api/estadisticas).",
+  "wires": []
  }
 ]

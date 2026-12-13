@@ -7,7 +7,7 @@ Código en casa, pruebas en el laboratorio con sus ESP32-C3.
 **Consola ↔ Node-RED:** [CONTRATO-MQTT.md](CONTRATO-MQTT.md) (2026-12-03: firmware de la consola, etapa 6, y flujo con dashboards y MongoDB, etapa 7).
 
 Cada etapa tiene su carpeta `etapaN/` con su código y una **GUIA.md** detallada (qué hacer y cómo probarlo).
-Estado de las guías: **etapa 1** en curso · **etapa 2** completa y superada (01-09) · **etapa 3** código + guía completos, pruebas en placa pendientes · **etapas 4-12** borradores pendientes de revisar.
+Estado de las guías: **etapa 1** en curso · **etapa 2** completa y superada (01-09) · **etapa 3** código + guía completos, pruebas en placa pendientes · **etapas 4-13** borradores pendientes de revisar.
 
 Leyenda: ✅ hecho · ⬜ pendiente · 🟢 se puede hacer **sin los sensores** · 🔴 necesita los sensores · 🔀 se puede repartir entre los 3
 
@@ -167,6 +167,12 @@ Ver la sección [Soportes de los mandos](#soportes-de-los-mandos) más abajo.
 - ✅ Lista de ficheros: [FICHEROS.md](etapa12-memoria-y-defensa/FICHEROS.md) (faltan los `.stl`)
 - 🟡 Presentación de la defensa con el guion en las notas (en Claude; ver la [guía](etapa12-memoria-y-defensa/GUIA.md))
 - ⬜ Vídeo de la demo (por si algo falla el día de la defensa) y ensayo 🔴
+
+## Etapa 13 — API REST, temporizadores FreeRTOS y bot con IA ✅
+📁 Carpeta y guía: [etapa13-api-rest-y-temporizadores/GUIA.md](etapa13-api-rest-y-temporizadores/GUIA.md)
+- ✅ Temporizadores software y `EventGroup` de FreeRTOS en la consola ([TEMPORIZADORES.md](etapa13-api-rest-y-temporizadores/TEMPORIZADORES.md)), probados en placa el 13/12
+- ✅ API REST en los dos sentidos: Node-RED ofrece `/api/partidas` (JSON/CSV), `/api/ranking`, `/api/estadisticas`, `/api/log` y consume `/api/estado` de la consola ([API-REST.md](etapa13-api-rest-y-temporizadores/API-REST.md))
+- ✅ Bot de Telegram con lenguaje natural (LLM de Groq por API REST, memoria, `/olvidar`) ([TELEGRAM-LLM.md](etapa13-api-rest-y-temporizadores/TELEGRAM-LLM.md))
 
 ---
 
