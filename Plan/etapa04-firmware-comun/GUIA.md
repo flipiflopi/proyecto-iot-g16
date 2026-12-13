@@ -3,6 +3,10 @@
 > **Estado: BORRADOR SIN TERMINAR ⚠️** — Falta el código y la guía detallada.
 > Hay que revisarla y completarla **cuando se cierre la etapa 2 (y la 3 para el sensor real)**, porque depende de sus resultados.
 
+> **Actualización (13/12/2026):** esta etapa se resolvió dentro de la consola y del mando (`Consola/` y `MandoConsola/`, [etapa 6](../etapa06-juego-web/GUIA.md)); el borrador de abajo se conserva como estaba.
+>
+> **No aplica: ejemplo del enunciado.** Las funciones del ejemplo SCADA (LED RGB con cambios graduales de ±1 %, GPIO5 con lógica normal/inversa, botón simple/doble/largo y topics `led`/`switch`) **no son obligatorias**: los profesores confirmaron el 13/12 que el enunciado de SCADA es solo un ejemplo y que basta con usar las tecnologías de la asignatura. Se quedan sin hacer a propósito (la vibración usa el GPIO5 sin lógica inversa y el LED RGB cambia de color por fases del juego).
+
 ## Objetivo
 Un **único firmware** para las 3 placas; el rol (BASE / CAZADOR / PÁJARO) se decide por configuración
 (MAC o memoria). Une las pruebas de la etapa 2 en un programa ordenado.

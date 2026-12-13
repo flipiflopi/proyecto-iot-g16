@@ -3,8 +3,8 @@
 **Informática Industrial · Proyecto IoT · Grupo 16 (II16)**
 *Integrantes: ⬜ (completar)* · *Fecha: ⬜*
 
-> **Borrador.** Está escrito con lo implementado y probado hasta el 10/12/2026.
-> Las marcas ⬜ son datos que faltan y se rellenan tras las pruebas con las placas (etapa 11): resultados de la integración, fotos y diseño final de los soportes.
+> **Borrador.** Está escrito con lo implementado y probado hasta el 13/12/2026.
+> Las marcas ⬜ son datos que faltan y se rellenan cuando terminen las pruebas de la etapa 11 (robustez G y bloque I): resultados de la integración y de la robustez, fotos y esquema, diseño final de los soportes y conclusiones de la demo.
 > El manual de usuario está en [MANUAL-USUARIO.md](MANUAL-USUARIO.md) y la lista de ficheros en [FICHEROS.md](FICHEROS.md).
 
 ---
@@ -400,10 +400,10 @@ El sistema añade unos 4 ms de media; con la pantalla y el navegador, unos 15-40
 ### 6.2 Puntería con IMU (etapa 3)
 | Dato | Cazador | Pájaro |
 |---|---|---|
-| `WHO_AM_I` | `0x68` (MPU6050 auténtico) | ⬜ |
-| Offsets (acel. X, Y, Z, giro X, Y, Z) | −1054, −1939, 3384, 79, 27, 34 | ⬜ |
+| `WHO_AM_I` | `0x68` (MPU6050 auténtico) | `0x68` |
+| Offsets (acel. X, Y, Z, giro X, Y, Z) | −1054, −1939, 3384, 79, 27, 34 | −1138, −5513, 2814, 8, −48, 28 (recalibrada ya soldada, 13/12) |
 | Deriva del yaw en reposo | −0,32 °/min (< 0,5° por partida de 60 s) | ⬜ |
-| Asentamiento del yaw tras arrancar | ±1° los primeros ~20 s (con offsets) | ⬜ |
+| Asentamiento del yaw tras arrancar | ±1° los primeros ~20 s (con offsets) | yaw estable, ≈1° en los primeros minutos |
 
 Con el DMP a 100 Hz y esa deriva, el MPU6050 sobra para apuntar. El recentrado automático y el manual (gatillo 2 s) corrigen lo que quede.
 
@@ -417,13 +417,19 @@ Con el DMP a 100 Hz y esa deriva, el MPU6050 sobra para apuntar. El recentrado a
 | Topics de placa | `conexion`/`datos` de las 3 placas, `all/config`, órdenes por placa, mando que se desconecta y vuelve. LWT al matar la consola: Node-RED lo refleja en menos de 2 s |
 
 ### 6.4 Integración con las placas (etapa 11)
-⬜ *Partidas completas con los dos mandos:*
-- *Paquetes perdidos por mando.*
+Partidas completas con los dos mandos (12-13/12/2026, router de casa, Node-RED en Docker):
+- **Paquetes perdidos por mando:** 3150 paquetes por mando y **0 perdidos**; en la sesión del 10/12 (cazador), 3064 y 2558 paquetes sin ninguna pérdida.
+- **FOTA real de las 3 placas:** consola v2→v3 en ~20 s, mandos v1→v3 en ~22-25 s; por Telegram (`/actualizar`) mandos v3→v4; con el servidor parado, `0 actualizados, 3 errores` y todo sigue igual.
+- **Telegram con las 3 placas:** consultas, `/vibrar`, `/led`, `/partida` con el resultado en el canal, aviso de consola desconectada y en línea, y `/actualizar`.
+- **Temporizadores FreeRTOS (consola v5)** y **API REST**: probados en placa y con curl el 13/12.
+- **Caídas de WiFi:** el cambio de canal del hotspot (G5) corta unos segundos; consola y mando se recuperan solos.
+
+⬜ *Pendiente (etapa 11, bloques G e I):*
 - *Latencia percibida.*
 - *Desvío de la mira tras 60 s.*
 - *Autonomía con el powerbank.*
-- *FOTA real de las 3 placas.*
-- *Caídas de WiFi y MQTT durante una partida.*
+- *Pruebas de robustez G3, G4, G6 y G7 (y completar G1, G2 y G5).*
+- *5 partidas seguidas.*
 
 ## 7. Conclusiones
 - La arquitectura de **consola** (juego en la ESP32 base) funciona y da un sistema robusto:
