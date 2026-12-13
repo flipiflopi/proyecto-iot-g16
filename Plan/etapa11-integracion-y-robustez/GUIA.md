@@ -201,7 +201,7 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 |---|---|---|
 | Placas | Consola = `58:CF:79:D9:D8:78` (`esp32c3-D9D878`) · Cazador = `58:CF:79:D6:FF:BC` (`esp32c3-D6FFBC`) | Papeles cambiados, ver problema 1 |
 | IMU C (cazador) | `WHO_AM_I = 0x68`, **100 lecturas/s**, offsets de siempre | Calibra el giro, se recentra solo a los 10 s |
-| IMU P (pájaro) | `0x68` · `{ -1044, -5477, 2870, 17, -52, 18 }` **provisionales** | Se recalibra cuando esté todo soldado; por eso aún **no están en el repo** |
+| IMU P (pájaro) | `0x68` · `{ -1044, -5477, 2870, 17, -52, 18 }` provisionales → **13/12, ya soldada: `{ -1138, -5513, 2814, 8, -48, 28 }`** | Tras la `a`, pitch y roll en 0,0° sobre la mesa; yaw estable (≈1° en los primeros minutos) |
 | Envío del cazador | ~251 confirmados cada 5 s (50 Hz), **0 sin ACK** | Solo hubo pérdidas cuando el hotspot cambió de canal (G5) |
 | Primera compilación | ~10 min por sketch | El núcleo del ESP32 se compila entero la primera vez; las siguientes, mucho menos |
 | C · mira, recarga, recentrado | ✅ / ⚠️ | La mira se mueve bien antes y durante la partida; la recarga funciona pero descoloca la mira (problema 9); gatillo 2 s = recentrado ✅ |
@@ -242,7 +242,6 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 
 ### Siguiente sesión
 - Bloque G (robustez) y 5 partidas seguidas, autonomía y vídeo de la demo (I).
-- Recalibrar la IMU P cuando esté todo soldado (offsets provisionales).
 - Cazador: `WHO_AM_I = 0x00` a ratos (se recupera solo): repasar las soldaduras de SDA/SCL.
 
 ## Terminada cuando
