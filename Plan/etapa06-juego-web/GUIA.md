@@ -1,8 +1,8 @@
 # Etapa 6 — La consola: el juego dentro de la ESP32 base
 
-> **Estado: código completo 🟡, pruebas en placa pendientes.** El firmware de la consola y el del mando compilan
-> (ESP32-C3, core 3.3). El flujo de datos con Node-RED y MongoDB está probado con la [consola simulada](../etapa07-base-de-datos/nodered/simulador_consola.py).
-> Falta probarlo con las placas (pasos de abajo).
+> **Estado: ✅ código completo y probado en placa (12/12/2026).** El firmware de la consola y el del mando compilan
+> (ESP32-C3, core 3.3) y se han jugado partidas completas con los dos mandos (0 paquetes perdidos, vibraciones, guardado en MongoDB). Antes se probó con la [consola simulada](../etapa07-base-de-datos/nodered/simulador_consola.py).
+> Resultados en la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md#resultados).
 
 ## Idea: una "consola" de verdad
 La ESP32 base **es el juego**: tiene las reglas, el tiempo, los impactos y los puntos en su memoria, manda la vibración
@@ -72,8 +72,8 @@ Ver [etapa 7](../etapa07-base-de-datos/GUIA.md): dashboard **Partida** para eleg
 - [x] Impacto decidido en un solo sitio (la consola) → vibración en los mandos por ESP-NOW
 - [x] Registro de la partida y envío garantizado a Node-RED (flash + reintentos + ack)
 - [x] Configuración desde Node-RED (retenida) guardada en la flash de la consola
-- [ ] Probar en placa: consola sola con `?virtual=1`, después con los dos mandos (pasos 1 y 2)
-- [ ] Ajustar jugando: sensibilidad de la mira, velocidad del pájaro, radio (se cambian desde el dashboard, sin recompilar)
+- [x] Probar en placa: consola sola con `?virtual=1`, después con los dos mandos (pasos 1 y 2): hecho el 12/12, partidas completas, vibraciones y 0 paquetes perdidos
+- [ ] Ajustar jugando (opcional; los valores finales no se han apuntado): sensibilidad de la mira, velocidad del pájaro, radio (se cambian desde el dashboard, sin recompilar)
 
 ## Terminada cuando
 Se juega una partida completa con los mandos (o el ratón) y la partida aparece en MongoDB y en el ranking.

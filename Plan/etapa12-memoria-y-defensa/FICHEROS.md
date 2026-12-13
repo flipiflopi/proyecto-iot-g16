@@ -45,6 +45,13 @@ Rutas desde la raíz del repositorio. Los `secrets.h` (WiFi, MQTT, FOTA) **no se
 | `nodered/api_rest.json` | Pestaña «Consola II16 - API REST» para importar |
 | `nodered/telegram_llm.json` | Pestaña «Consola II16 - Telegram» con el bot de IA (sin la clave de Groq) |
 
+### Node-RED + MongoDB local de pruebas: `Plan/etapa07-base-de-datos/nodered/local/`
+| Fichero | Descripción |
+|---|---|
+| `README.md` | Cómo levantar otro Node-RED (puerto 1881) con su MongoDB para pruebas, sin tocar el Docker de la asignatura (puerto 1880) |
+| `docker-compose.yml`, `Dockerfile` | Node-RED con la paleta del proyecto (dashboard, MongoDB, Telegram) y `mongo:7` |
+| `arranque.sh`, `.gitattributes` | Copia `flujo_consola.json` en el primer arranque, apuntando al broker de la universidad (`.gitattributes` fuerza fin de línea LF en los `.sh`) |
+
 ### FOTA: `Plan/etapa09-fota/servidor/`
 | Fichero | Descripción |
 |---|---|
@@ -53,7 +60,7 @@ Rutas desde la raíz del repositorio. Los `secrets.h` (WiFi, MQTT, FOTA) **no se
 ### Diseños 3D: `Plan/etapa10-soportes-de-los-mandos/`
 | Fichero | Descripción |
 |---|---|
-| ⬜ `*.stl` | Soportes del cazador y del pájaro (pendiente) |
+| `etapa10-soportes-de-los-mandos/mando/stl/*.stl` | Piezas del soporte del mando listas para imprimir: `superior`, `inferior`, `tapa`, `gatillo`, `boton` |
 
 ### Documentación
 | Fichero | Descripción |

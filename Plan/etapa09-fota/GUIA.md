@@ -1,7 +1,7 @@
 # Etapa 9 — FOTA (actualizar las 3 placas por WiFi)
 
-> **Estado:** código hecho y compilando (consola y mandos); la parte de Node-RED y Telegram está probada con la consola simulada.
-> **Falta probarlo en las placas** (pasos de abajo) y adaptarlo al servidor de la universidad si se usa ese.
+> **Estado: ✅ probado con las 3 placas (12-13/12/2026).** Consola v2→v3 (~20 s) y mandos v1→v3 (~22-25 s) con BOOT o `u`; por Telegram (`/actualizar`) mandos v3→v4; con el servidor parado: `0 actualizados, 3 errores` y todo sigue igual; el mando reintenta 3 veces leer la versión (en el código). Detalle en la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md#resultados).
+> Falta adaptarlo al servidor de la universidad (opcional, hoy se usa el servidor del PC) y la demo del día de la defensa.
 
 ## Qué hace
 Con **una orden** se actualizan la consola y los dos mandos:
@@ -100,6 +100,6 @@ Las tres placas y el PC, en la **misma WiFi** (hotspot). Antes, copiad `secrets.
 | [Contrato MQTT](../CONTRATO-MQTT.md) | Orden `actualizar` y evento `fota` |
 
 ## Pendiente
-- [ ] Probarlo en las placas (pasos de arriba) y apuntar el resultado aquí.
-- [ ] Mirar el ejemplo del Campus Virtual y, si se usa el servidor de la universidad, adaptar las URL.
-- [ ] Demo final: v2 con otro color de LED y `/actualizar`.
+- [x] Probarlo en las placas (pasos de arriba): hecho el 12/12 y el 13/12, resultados en la etapa 11.
+- [ ] (Opcional) Mirar el ejemplo del Campus Virtual y, si se usa el servidor de la universidad, adaptar las URL.
+- [ ] Demo el día de la defensa: preparar una versión nueva con `python preparar_version.py 6` (con un cambio visible, p. ej. otro color de LED), servirla y `/actualizar`.

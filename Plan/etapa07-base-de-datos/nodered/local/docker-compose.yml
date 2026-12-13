@@ -1,0 +1,29 @@
+# Node-RED + MongoDB local para probar dashboard, BD y Telegram.
+# MQTT: se usa el broker de la universidad (iot.ac.uma.es:1883), no hay Mosquitto local.
+services:
+  nodered:
+    build:
+      context: ..            # carpeta nodered/ (para poder copiar flujo_consola.json)
+      dockerfile: local/Dockerfile
+    container_name: iot-nodered
+    ports:
+      - "1881:1880"   # 1881 en el PC: el 1880 suele estar ocupado por otro Node-RED
+    volumes:
+      - nodered_data:/data
+    depends_on:
+      - mongodb
+    restart: unless-stopped
+
+  # El servicio se llama "mongodb" porque el flujo conecta a hostname "mongodb"
+  mongodb:
+    image: mongo:7
+    container_name: iot-mongodb
+    ports:
+      - "127.0.0.1:27018:27017"   # opcional: solo para mirar la BD con Compass/mongosh desde el PC
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+volumes:
+  nodered_data:
+  mongo_data:

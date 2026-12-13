@@ -1,6 +1,6 @@
 # Etapa 3 — Prototipo de puntería con IMU (MPU6050) + gatillo + vibración
 
-> **Estado:** código completo ✅ · compilado para ESP32-C3 ✅ · pruebas en placa: pendientes ⬜
+> **Estado:** código completo ✅ · compilado para ESP32-C3 ✅ · pruebas en placa ✅ (cazador y pájaro, 12/12; IMU del pájaro recalibrada ya soldada el 13/12, PR #17). Queda revisar el `WHO_AM_I` del cazador (da `0x00` a ratos: soldaduras SDA/SCL).
 > **Necesita los componentes 🔴** (ya han llegado). Es el **mayor riesgo técnico** del proyecto.
 
 Objetivo: comprobar que con el **MPU6050** se sabe hacia dónde apunta la mano con precisión y poca deriva,
@@ -9,10 +9,10 @@ el cursor y el avión en la página de la base (la de la prueba 09 de la etapa 2
 
 | # | Prueba | Qué valida | Placas | Estado |
 |---|---|---|---|---|
-| 01 | [Escáner I2C](#01--escáner-i2c) | Cableado de la IMU y qué chip es de verdad (copias) | 1 por IMU | ⬜ |
-| 02 | [Lectura con DMP](#02--lectura-con-dmp-calibración-y-deriva) | Ángulos estables, calibración guardada, **deriva del yaw**, efecto del motor | 1 por mando | ⬜ |
-| 03 | [Vibración + gatillo](#03--motor-de-vibración--gatillo) | Cableado del motor y del microinterruptor, patrones de vibración | 1 por mando | ⬜ |
-| 04 | [Mando real → base → web](#04--mando-real--base--web) | La mano mueve el cursor (cazador) y el avión (pájaro) en la página de la base | 3 | ⬜ |
+| 01 | [Escáner I2C](#01--escáner-i2c) | Cableado de la IMU y qué chip es de verdad (copias) | 1 por IMU | ✅ |
+| 02 | [Lectura con DMP](#02--lectura-con-dmp-calibración-y-deriva) | Ángulos estables, calibración guardada, **deriva del yaw**, efecto del motor | 1 por mando | ✅ |
+| 03 | [Vibración + gatillo](#03--motor-de-vibración--gatillo) | Cableado del motor y del microinterruptor, patrones de vibración | 1 por mando | ✅ |
+| 04 | [Mando real → base → web](#04--mando-real--base--web) | La mano mueve el cursor (cazador) y el avión (pájaro) en la página de la base | 3 | ✅ |
 
 Orden: **montar un mando completo** (conexionado) → 01 → 02 (con su calibración `a`) → 03 → montar el segundo mando → 01, 02, 03 → **04**.
 
@@ -133,7 +133,7 @@ firmware final). **No se guarda nada en el ESP32**: los offsets son de la IMU, y
 const int16_t OFFSETS_IMU[3][6] = {
   {     0,     0,    0,  0,  0,  0 },   // 0
   { -1054, -1939, 3384, 79, 27, 34 },   // 1 = cazador (ya calibrada)
-  {     0,     0,    0,  0,  0,  0 },   // 2 = pájaro (pendiente)
+  { -1138, -5513, 2814,  8, -48, 28 },   // 2 = pájaro (recalibrada ya soldada, 2026-12-13)
 };
 ```
 

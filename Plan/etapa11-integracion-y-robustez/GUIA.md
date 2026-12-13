@@ -99,9 +99,9 @@ Para cada una: haced el fallo **durante una partida** (salvo que diga otra cosa)
 | G4 | **Resultado pendiente + reinicio** | Como G3, pero antes de arrancar el broker pulsad RST en la consola | Tras el reinicio la partida sigue pendiente y se envía al volver el broker (no se pierde) |
 | G5 | **WiFi caída** | Apagar el hotspot 30 s jugando y volver a encenderlo | El juego y los mandos (ESP-NOW) pueden dar tirones mientras la consola busca la WiFi. Al volver: la consola reconecta WiFi y MQTT sola; si el canal ha cambiado, los mandos la vuelven a buscar. **Apuntad qué pasa de verdad** |
 | G6 | **IMU desconectada** | Con el mando **apagado**, soltar un cable de la IMU y encenderlo | LED rojo y «ERROR: la IMU no responde» en el serie; no envía basura. (Soltarla en marcha: opcional, apuntad qué hace) |
-| G7 | **Temporizadores (consola v5)** | Publicar `{"envia":10}` en `II16/esp32c3-D9D878/config` (desde Node-RED) y, al acabar, `{"envia":300}` | Llega un `datos` de la consola enseguida y luego uno cada 10 s (temporizador `xTimer` con `xTimerChangePeriod`); en el serie `[NODOS] ... datos cada 10 s`. Con `300` vuelve a cada 5 min |
 | G7 | **Página cerrada / varias pantallas** | Cerrar el navegador jugando; abrir la página en el PC y en un móvil a la vez | La partida no se entera; las dos pantallas ven lo mismo |
 | G8 | **Mandos de otros grupos** | (si hay más grupos en el laboratorio) | No interfieren: la consola ignora los paquetes con otro número mágico |
+| G9 | **Temporizadores (consola v5)** | Publicar `{"envia":10}` en `II16/esp32c3-D9D878/config` (desde Node-RED) y, al acabar, `{"envia":300}` | Llega un `datos` de la consola enseguida y luego uno cada 10 s (temporizador `xTimer` con `xTimerChangePeriod`); en el serie `[NODOS] ... datos cada 10 s`. Con `300` vuelve a cada 5 min |
 
 ## H · FOTA real (etapa 9)
 Seguid [«Probarlo en las placas» de la etapa 9](../etapa09-fota/GUIA.md#probarlo-en-las-placas-servidor-en-el-pc). Resumen:
@@ -177,9 +177,9 @@ El **mando del pájaro no estaba conectado** en ninguna de las dos (0 paquetes, 
 | G4 Pendiente + reinicio | ⬜ | |
 | G5 WiFi caída | 🟡 | Cambio de `infind` al hotspot: la consola se reconectó al broker y Node-RED también, sin tocar nada en el PC |
 | G6 IMU desconectada | ⬜ | |
-| G7 Temporizadores | ⬜ | El de estado (1 s jugando / 5 s fuera) ya probado el 13/12; falta el cambio de `envia` por MQTT |
-| G7 Varias pantallas | ⬜ | |
+| G7 Varias pantallas | ✅ | Dos navegadores a la vez (PC de Iván y de Miguel), ver abajo |
 | G8 Otros grupos | ⬜ | |
+| G9 Temporizadores | ⬜ | El de estado (1 s jugando / 5 s fuera) ya probado el 13/12; falta el cambio de `envia` por MQTT |
 | H FOTA | ❌ | La comprobación al arrancar da «no se pudo leer la versión del servidor» y **ninguna petición llegó al servidor del PC**: la `FOTA_URL` de la consola no apunta a él. Además falta preparar la v2 |
 
 **Problemas encontrados y soluciones** (para la memoria):
@@ -221,8 +221,8 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 5. **Basura en el monitor serie** del mando: estaba a otra velocidad; va a **115200**.
 6. **`config.h: No such file`** al pegar el código en un sketch nuevo: los sketches de varios ficheros se abren desde su carpeta del repo (Archivo → Abrir).
 7. **El hotspot del móvil cambia de canal** (del 11 al 10) y corta un momento la WiFi; consola y mando se recuperan solos en unos segundos. Mejor un router, o el hotspot fijo en 2,4 GHz y el móvil quieto.
-8. **La IMU no se recupera si se suelta en marcha** (G6): el mando solo la prepara al arrancar. Pendiente: que la vuelva a iniciar sola si pasa ~1 s sin lecturas.
-9. **Al recargar, la mira se descoloca.** La recarga pide apuntar al suelo (`pitch < -60°`, 1 s). Cerca de la vertical los ángulos de Euler se vuelven inestables (el yaw salta) y, al volver, la mira quedaba desviada a un lado; manteniendo el gatillo 2 s se recentra. Pendiente: bajar el ángulo de recarga (p. ej. -45°) y/o recentrar el yaw al terminar la recarga, y explicarlo en el manual de usuario.
+8. **La IMU no se recupera si se suelta en marcha** (G6): el mando solo la prepara al arrancar. **Arreglado en el código el 12/12** (el mando reinicia el I2C y el DMP cada ~1 s hasta que vuelve); sin repetir la prueba G6 con la placa.
+9. **Al recargar, la mira se descoloca.** La recarga pide apuntar al suelo (`pitch < -60°`, 1 s). Cerca de la vertical los ángulos de Euler se vuelven inestables (el yaw salta) y, al volver, la mira quedaba desviada a un lado; manteniendo el gatillo 2 s se recentra. **Arreglado en el código el 12/12:** recarga a -45° y mira congelada mientras tanto (`RECARGA_PITCH_GRADOS`, `MIRA_CONGELA_PITCH`); falta explicarlo en el manual de usuario si no está.
 
 ### 12-13/12/2026 — las 3 placas en casa (router `ALFIL_PISOS`, Node-RED en Docker en el PC de Iván)
 | Prueba | Resultado | Notas |
@@ -242,9 +242,11 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 15. **El pájaro se quedó colgado una vez con el motor vibrando** (sin salida por serie; un reset lo arregló). No se repitió con el registro puesto; si vuelve a pasar, mirar la alimentación del módulo de vibración (mejor a 5V que a 3V3).
 16. Al arrancar, la consola solo comprueba **su** versión; los mandos se actualizan con BOOT 2 s, `u`, `/actualizar` o la comprobación periódica. Por cable siempre quedan en v1.
 
-### Siguiente sesión
-- Bloque G (robustez, G1-G7: G3 y G7 prueban los temporizadores FreeRTOS de la consola v5) y 5 partidas seguidas, autonomía y vídeo de la demo (I).
+### Siguiente sesión (resumen; la lista única está en el [README](../../README.md#pendiente-para-la-entrega-2012))
+- Bloque G (robustez, G1-G9): **G3, G4, G6 y G7 sin hacer; G1, G2 y G5 parciales**. G3 y G9 prueban además los temporizadores FreeRTOS de la consola v5.
+- Bloque I: 5 partidas seguidas, autonomía con powerbank y vídeo de la demo.
 - Cazador: `WHO_AM_I = 0x00` a ratos (se recupera solo): repasar las soldaduras de SDA/SCL.
+- Pájaro: si vuelve a colgarse con la vibración encendida, alimentar el módulo de vibración a 5V.
 
 ## Terminada cuando
-Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G7).
+Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G9).

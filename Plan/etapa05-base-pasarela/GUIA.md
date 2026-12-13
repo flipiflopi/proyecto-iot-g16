@@ -1,6 +1,6 @@
 # Etapa 5 — Base / pasarela
 
-> **Estado:** hecho dentro de la consola ([etapa 6](../etapa06-juego-web/GUIA.md)) y probado con la consola simulada. **Falta probarlo en las placas.**
+> **Estado: ✅ hecho dentro de la consola** ([etapa 6](../etapa06-juego-web/GUIA.md)) y probado con la consola simulada y **con las 3 placas reales** (12/12/2026: `conexion` y `datos` de las 3 placas, online/offline de los mandos).
 
 ## Objetivo
 La base (la consola) une el mundo ESP-NOW (los mandos) con el navegador (servidor web + WebSocket en la propia placa) y con MQTT (Node-RED). Ver [../ARQUITECTURA.md](../ARQUITECTURA.md).

@@ -1,8 +1,7 @@
 # Etapa 7 — Base de datos y dashboards (Node-RED + MongoDB)
 
-> **Estado: flujo completo y probado en local ✅** (2026-12-03, Node-RED en Docker con Dashboard 2.0 v1.31 y
-> node-red-contrib-mongodb4, partidas de la [consola simulada](nodered/simulador_consola.py)). Falta: probarlo con la consola real (etapa 6)
-> y pasarlo al broker y MongoDB de la universidad.
+> **Estado: ✅ flujo completo, probado en local (2026-12-03, con la [consola simulada](nodered/simulador_consola.py)) y con la consola real** (10/12 y 12/12/2026: partidas guardadas en MongoDB, sin duplicados y con `ack`).
+> Se usa el broker de la universidad (`iot.ac.uma.es`); el MongoDB es el del Docker del PC servidor (base `II16_pruebas`).
 
 ## Qué hay
 | Archivo | Qué es |
@@ -33,6 +32,10 @@
 | `log_eventos` | evento | `fecha`, `tipo`, `origen` (consola o node-red), `partida_id`, `datos` |
 | `jugadores` | jugador | `nombre`, `alta` (se dan de alta solos al jugar o desde el dashboard) |
 | `configuracion` | — (`_id: "actual"`) | La última config enviada (Node-RED la recupera al arrancar) |
+
+## Qué Node-RED es cuál
+- **El que usa Iván** es el Docker de la asignatura (`iot-docker`): Node-RED en el **puerto 1880**, contenedor `iot-docker-nodered-1`. Es el que se ha usado en las pruebas con las placas.
+- **[`nodered/local/`](nodered/local/README.md)** levanta **otro** Node-RED (con su propio MongoDB) en el **puerto 1881**, solo para pruebas en cualquier PC sin tocar el anterior: `docker compose up -d --build`. No hay que usarlo a la vez que otro con el token del bot de Telegram.
 
 ## Cómo ponerlo en marcha (en local, con el Docker de la asignatura)
 1. Docker Desktop abierto (`iot-docker`: Node-RED, Mosquitto y MongoDB).
@@ -68,8 +71,8 @@ Las claves se quedan en el `flows_cred.json` de cada uno: **no se suben al repos
 - [x] Consultas para el ranking (general y por papel) y ficha de jugador
 - [x] Dashboard de configuración de la partida y dashboard de ranking (Dashboard 2.0)
 - [x] Colecciones de prueba propias (`II16_pruebas`) para no mezclar datos
-- [ ] Probar con la consola real (etapa 6)
-- [ ] Cambiar a `iot.ac.uma.es` (broker y MongoDB del grupo)
+- [x] Probar con la consola real (etapa 6): 10/12 y 12/12
+- [x] Cambiar al broker `iot.ac.uma.es` (10/12); el MongoDB se queda en el Docker del PC servidor
 - [x] Telegram (etapa 8): pestaña «Consola II16 - Telegram» del mismo flujo, ver [../etapa08-telegram/GUIA.md](../etapa08-telegram/GUIA.md)
 
 ## Terminada cuando
