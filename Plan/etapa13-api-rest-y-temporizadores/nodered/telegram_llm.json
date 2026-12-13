@@ -1,0 +1,1212 @@
+{
+    "id": "c0501e0000000010",
+    "label": "Consola II16 - Telegram",
+    "disabled": false,
+    "info": "Bot y canal de Telegram (etapa 8, Plan/etapa08-telegram/GUIA.md). Necesita node-red-contrib-telegrambot.\nEl token va en el nodo de configuración \"Bot de la consola\"; el canal y los autorizados, en «⚙ Configuración de Telegram».",
+    "env": [],
+    "nodes": [
+        {
+            "id": "c0501e0000000066",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "⚙ Configuración de Telegram: canal y quién puede controlar la consola (editad esta función)",
+            "info": "Pon el token del bot en el nodo de configuración \"Bot de la consola\" (doble clic en \"Mensajes al bot\" -> lápiz).\nSolo una instancia de Node-RED con el token real a la vez: si no, el bot responde dos veces.",
+            "x": 330,
+            "y": 40,
+            "wires": []
+        },
+        {
+            "id": "c0501e0000000064",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "⚙ Configuración de Telegram",
+            "func": "// ====== EDITAD AQUÍ ======\n// Canal de difusión: '@nombre_del_canal' (público) o el id numérico -100XXXXXXXXXX (privado).\n// El bot tiene que ser ADMINISTRADOR del canal. '' = no publicar en el canal.\nflow.set('tg_canal', '@cazador_pajaro_ii16');\n// chatId de quien puede CONTROLAR la consola (/partida, /iniciar, /parar, /vibrar, /led, /actualizar).\n// Cada uno escribe /id al bot para saber el suyo. Consultar (/estado, /ranking...) lo puede cualquiera.\nflow.set('tg_autorizados', [6466485501]);\n// =========================\nnode.status({ fill: 'green', shape: 'dot', text: 'canal: ' + (flow.get('tg_canal') || 'ninguno') + ' · ' + flow.get('tg_autorizados').length + ' autorizado(s)' });\nreturn null;",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 420,
+            "y": 80,
+            "wires": [
+                []
+            ]
+        },
+        {
+            "id": "c0501e0000000067",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "al arrancar",
+            "props": [],
+            "repeat": "",
+            "crontab": "",
+            "once": true,
+            "onceDelay": "0.5",
+            "topic": "",
+            "x": 150,
+            "y": 80,
+            "wires": [
+                [
+                    "c0501e0000000064"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000068",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Bot: comandos (cualquier mensaje al bot entra por \"Mensajes al bot\" o por los inject de prueba)",
+            "info": "",
+            "x": 370,
+            "y": 160,
+            "wires": []
+        },
+        {
+            "id": "c0501e0000000069",
+            "type": "mongodb4",
+            "z": "c0501e0000000010",
+            "clientNode": "c0501e0000000003",
+            "mode": "collection",
+            "collection": "partidas",
+            "operation": "aggregate",
+            "output": "toArray",
+            "maxTimeMS": "0",
+            "handleDocId": false,
+            "name": "aggregate ranking",
+            "x": 720,
+            "y": 300,
+            "wires": [
+                [
+                    "c0501e000000005d"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000006a",
+            "type": "mongodb4",
+            "z": "c0501e0000000010",
+            "clientNode": "c0501e0000000003",
+            "mode": "collection",
+            "collection": "partidas",
+            "operation": "find",
+            "output": "toArray",
+            "maxTimeMS": "0",
+            "handleDocId": false,
+            "name": "find últimas 5",
+            "x": 720,
+            "y": 340,
+            "wires": [
+                [
+                    "c0501e000000005e"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000005c",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "Comandos del bot",
+            "func": "// Comandos del bot. Entrada: msg.payload = { chatId, type, content } (nodo \"telegram receiver\")\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nconst texto = String(p.content || '').trim();\nif (!texto.startsWith('/')) return null;\nconst chatId = p.chatId;\nconst [cmdBruto, ...args] = texto.split(/\\s+/);\nconst cmd = cmdBruto.split('@')[0].toLowerCase();          // /ranking@MiBot -> /ranking\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst resp = (t) => ({ payload: { chatId, type: 'message', content: t, options: { parse_mode: 'HTML' } } });\nconst estado = global.get('consola_estado');\nconst conex = global.get('consola_conexion') || { online: false };\nconst cfg = global.get('consola_config') || {};\nconst jugando = estado && conex.online && (estado.fase === 'jugando' || estado.fase === 'cuenta_atras');\nconst autorizados = (flow.get('tg_autorizados') || []).map(String);\nconst control = ['/partida', '/iniciar', '/parar', '/vibrar', '/led', '/actualizar'];\nconst orden = (o, extra) => ({ payload: Object.assign({ orden: o, origen: 'telegram' }, extra || {}) });\nconst pendiente = (o) => { const pend = flow.get('tg_pendientes') || {}; pend[o] = { chatId, t: Date.now() }; flow.set('tg_pendientes', pend); };\n// salidas: 1 respuesta · 2 orden a la consola · 3 config a la consola · 4 ranking · 5 últimas partidas\n// · 6 orden que tiene que llegar DESPUÉS de la config (pasa por un retardo de 0,5 s)\nconst S = (r, o, c, rk, ul, tras) => [r || null, o || null, c || null, rk || null, ul || null, tras || null];\n\nconst necesitaPermiso = cmd === '/partida' ? args.length > 0 : control.includes(cmd);   // /partida sin nada solo consulta\nif (necesitaPermiso) {\n    if (!autorizados.includes(String(chatId)))\n        return S(resp('⛔ No tienes permiso para controlar la consola.\\nTu chatId es <code>' + esc(chatId) + '</code>: pide que lo añadan en «⚙ Configuración de Telegram».'));\n}\n\nswitch (cmd) {\ncase '/start':\ncase '/ayuda':\ncase '/help':\n    return S(resp('🎯🐦 <b>Consola Cazador vs. Pájaro</b>\\n\\n' +\n        '<b>Consultar</b>\\n/estado – cómo está la consola y la partida\\n/partida – configuración actual\\n' +\n        '/ranking – ranking general (o <code>/ranking cazador</code>, <code>/ranking pajaro</code>)\\n/ultimas – últimas 5 partidas\\n/placas – las 3 placas (CHIPID, conexión, versión, señal)\\n/id – tu chatId\\n\\n' +\n        '<b>Controlar</b> (solo autorizados)\\n<code>/partida Iván Miguel 60</code> – cazador, pájaro y segundos; empieza la partida\\n' +\n        '/iniciar · /parar\\n<code>/vibrar cazador triple</code> – corta, doble, larga, triple, suave\\n' +\n        '<code>/led pajaro rojo</code> – verde, rojo, azul, amarillo, blanco, apagado, auto\\n/actualizar – actualizar el firmware (FOTA)\\n\\n' +\n        '🗣 <b>También puedes hablarme normal</b>: «¿cómo va la consola?», «haz vibrar el pájaro tres veces», «pon el led del cazador en rojo»…\\n' +\n        'Lo traduzco a estos mismos comandos con una IA. /olvidar borra lo que recuerdo de la conversación.'));\ncase '/placas': {\n    const placas = global.get('placas') || {};\n    const orden = { consola: 0, cazador: 1, pajaro: 2 };\n    const icono = { consola: '🕹', cazador: '🎯', pajaro: '🐦' };\n    const lista = Object.values(placas).sort((a, b) => (orden[a.tipo] ?? 9) - (orden[b.tipo] ?? 9));\n    if (!lista.length) return S(resp('Aún no ha publicado ninguna placa (topics <code>II16/&lt;CHIPID&gt;/...</code>).'));\n    const lineas = lista.map(p => {\n        const d = p.datos || {};\n        const rssi = d.RSSI ?? (d.Wifi && d.Wifi.RSSI);\n        const hace = p.t_datos ? Math.round((Date.now() - p.t_datos) / 60000) : null;\n        return (icono[p.tipo] || '•') + ' <b>' + esc(p.tipo || '?') + '</b> <code>' + esc(p.CHIPID) + '</code> ' + (p.online ? '🟢' : '🔴') +\n            (p.version || d.version ? ' · v' + esc(p.version || d.version) : '') +\n            (rssi !== undefined ? ' · ' + rssi + ' dBm' : '') +\n            (d.perdidos !== undefined ? ' · ' + d.perdidos + '/' + d.paquetes + ' perdidos' : '') +\n            (hace !== null ? ' · datos hace ' + hace + ' min' : '');\n    });\n    return S(resp('<b>Placas</b>\\n' + lineas.join('\\n')));\n}\ncase '/olvidar': {      // borra la memoria conversacional del LLM de este chat\n    const mem = flow.get('llm_memoria') || {};\n    delete mem[String(chatId)];\n    flow.set('llm_memoria', mem);\n    return S(resp('🧹 Conversación borrada: empezamos de cero.'));\n}\ncase '/id':\n    return S(resp('Tu chatId es <code>' + esc(chatId) + '</code>'));\ncase '/estado': {\n    if (!conex.online || !estado) return S(resp('🔴 La consola está <b>sin conexión</b>.'));\n    const fase = { esperando: '⏸ esperando', cuenta_atras: '⏳ cuenta atrás', jugando: '▶️ jugando', fin: '🏁 terminada' }[estado.fase] || estado.fase;\n    const m = estado.mandos || {};\n    const mando = (x) => x && x.conectado ? (x.virtual ? 'virtual' : '✅') : '❌';\n    const ver = (x) => x && x.version ? 'v' + x.version : '?';\n    const min = Math.floor((estado.uptime_s || 0) / 60);\n    return S(resp('🟢 <b>Consola</b> ' + esc(estado.consola) + ' (v' + esc(estado.version) + ')\\n' +\n        'Partida: ' + fase + (estado.partida_id ? ' · ' + esc(estado.partida_id) : '') + '\\n' +\n        '🎯 ' + esc(estado.cazador) + ': <b>' + estado.puntos_cazador + '</b>  ·  🐦 ' + esc(estado.pajaro) + ': <b>' + estado.puntos_pajaro + '</b>\\n' +\n        'Tiempo: ' + Math.ceil(estado.restante_s || 0) + ' s · vidas ' + estado.vidas + ' · balas ' + estado.balas + '\\n' +\n        'Mandos: cazador ' + mando(m.cazador) + ' · pájaro ' + mando(m.pajaro) + '\\n' +\n        'Firmware: consola v' + esc(estado.version) + ' · cazador ' + ver(m.cazador) + ' · pájaro ' + ver(m.pajaro) +\n        (estado.fota && estado.fota !== 'inactiva' ? ' · 🔄 actualizando' : '') + '\\n' +\n        'WiFi ' + estado.rssi + ' dBm · ' + estado.navegadores + ' pantalla(s) · encendida hace ' + min + ' min' +\n        (estado.pendientes ? '\\n⚠️ ' + estado.pendientes + ' partida(s) sin guardar todavía' : '') +\n        (estado.url ? '\\nJuego: ' + esc(estado.url) : '')));\n}\ncase '/partida': {\n    if (!args.length)\n        return S(resp('<b>Configuración actual</b>\\n🎯 Cazador: ' + esc(cfg.cazador || '—') + '\\n🐦 Pájaro: ' + esc(cfg.pajaro || '—') + '\\n' +\n            'Duración ' + (cfg.duracion_s || 60) + ' s · vidas ' + (cfg.vidas_pajaro || 3) + ' · balas ' + (cfg.balas_cargador || 5) +\n            ' · escenario ' + esc(cfg.escenario || 'cielo') + '\\n\\nPara jugar: <code>/partida Cazador Pájaro [segundos]</code>'));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha. Usa /parar primero.'));\n    if (args.length < 2) return S(resp('Uso: <code>/partida Cazador Pájaro [segundos]</code>'));\n    const dur = args[2] ? parseInt(args[2], 10) : (cfg.duracion_s || 60);\n    if (!(dur >= 15 && dur <= 300)) return S(resp('La duración tiene que estar entre 15 y 300 s.'));\n    const nueva = Object.assign({}, cfg, { cazador: args[0].slice(0, 23), pajaro: args[1].slice(0, 23), duracion_s: dur });\n    return S(resp('▶️ Partida: 🎯 <b>' + esc(nueva.cazador) + '</b> contra 🐦 <b>' + esc(nueva.pajaro) + '</b>, ' + dur + ' s. ¡Empieza en 3 s!'),\n             null, { payload: nueva, origen: 'telegram' }, null, null, orden('iniciar'));\n}\ncase '/iniciar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ Ya hay una partida en marcha.'));\n    return S(resp('▶️ Iniciando la partida: 🎯 ' + esc(cfg.cazador || 'Cazador') + ' contra 🐦 ' + esc(cfg.pajaro || 'Pájaro') + '.'), orden('iniciar'));\ncase '/parar':\n    if (!jugando) return S(resp('No hay ninguna partida en marcha.'));\n    return S(resp('⏹ Parando la partida (no contará para el ranking).'), orden('parar'));\ncase '/vibrar':\ncase '/led': {\n    const quien = (args[0] || '').toLowerCase().replace('á', 'a');\n    if (!['cazador', 'pajaro'].includes(quien)) return S(resp('Uso: <code>' + cmd + ' cazador|pajaro ' + (cmd === '/vibrar' ? '[corta|doble|larga|triple|suave]' : 'verde|rojo|azul|amarillo|blanco|apagado|auto') + '</code>'));\n    const valor = (args[1] || (cmd === '/vibrar' ? 'corta' : 'auto')).toLowerCase();\n    const validos = cmd === '/vibrar' ? ['corta', 'doble', 'larga', 'triple', 'suave'] : ['verde', 'rojo', 'azul', 'amarillo', 'blanco', 'apagado', 'auto'];\n    if (!validos.includes(valor)) return S(resp('Valores: ' + validos.join(', ')));\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    const o = cmd.slice(1);\n    pendiente(o);\n    return S(null, orden(o, cmd === '/vibrar' ? { mando: quien, patron: valor } : { mando: quien, color: valor }));\n}\ncase '/actualizar':\n    if (!conex.online) return S(resp('🔴 La consola está sin conexión.'));\n    if (jugando) return S(resp('⚠️ No se actualiza durante una partida. Espera a que termine.'));\n    pendiente('actualizar');\n    flow.set('tg_fota_chat', { chatId, t: Date.now() });       // recibe los pasos de la FOTA\n    return S(resp('🔄 Pidiendo la actualización a la consola...'), orden('actualizar'));\ncase '/ranking': {\n    const papel = (args[0] || '').toLowerCase().replace('á', 'a');\n    msg.chatId = chatId;\n    msg.papel = ['cazador', 'pajaro'].includes(papel) ? papel : 'general';\n    const valida = { $match: { valida: { $ne: false } } };\n    if (msg.papel === 'general')\n        msg.payload = [[ valida,\n            { $project: { ganador: 1, j: [ { nombre: '$cazador.nombre', papel: 'cazador', puntos: '$cazador.puntos' },\n                                           { nombre: '$pajaro.nombre', papel: 'pajaro', puntos: '$pajaro.puntos' } ] } },\n            { $unwind: '$j' },\n            { $group: { _id: '$j.nombre', partidas: { $sum: 1 }, victorias: { $sum: { $cond: [{ $eq: ['$ganador', '$j.papel'] }, 1, 0] } },\n                        puntos: { $sum: '$j.puntos' } } },\n            { $sort: { victorias: -1, puntos: -1 } }, { $limit: 5 } ]];\n    else\n        msg.payload = [[ valida,\n            { $group: { _id: '$' + msg.papel + '.nombre', mejor: { $max: '$' + msg.papel + '.puntos' }, partidas: { $sum: 1 },\n                        victorias: { $sum: { $cond: [{ $eq: ['$ganador', msg.papel] }, 1, 0] } } } },\n            { $sort: { mejor: -1 } }, { $limit: 5 } ]];\n    return S(null, null, null, msg);\n}\ncase '/ultimas':\n    msg.chatId = chatId;\n    msg.payload = [ {}, { sort: { fecha: -1 }, limit: 5, projection: { _id: 0, fecha: 1, ganador: 1, motivo: 1, valida: 1,\n                    'cazador.nombre': 1, 'cazador.puntos': 1, 'pajaro.nombre': 1, 'pajaro.puntos': 1 } } ];\n    return S(null, null, null, null, msg);\ndefault:\n    return S(resp('No conozco ' + esc(cmd) + '. Escribe /ayuda.'));\n}",
+            "outputs": 6,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 260,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ],
+                [
+                    "c0501e000000006c"
+                ],
+                [
+                    "c0501e000000006b"
+                ],
+                [
+                    "c0501e0000000069"
+                ],
+                [
+                    "c0501e000000006a"
+                ],
+                [
+                    "c0501e000000006d"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000006d",
+            "type": "delay",
+            "z": "c0501e0000000010",
+            "name": "0,5 s (después de la config)",
+            "pauseType": "delay",
+            "timeout": "500",
+            "timeoutUnits": "milliseconds",
+            "rate": "1",
+            "nbRateUnits": "1",
+            "rateUnits": "second",
+            "randomFirst": "1",
+            "randomLast": "5",
+            "randomUnits": "seconds",
+            "drop": false,
+            "allowrate": false,
+            "outputs": 1,
+            "x": 700,
+            "y": 180,
+            "wires": [
+                [
+                    "c0501e000000006c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000006c",
+            "type": "link out",
+            "z": "c0501e0000000010",
+            "name": "orden a la consola",
+            "mode": "link",
+            "links": [
+                "c0501e0000000015"
+            ],
+            "x": 700,
+            "y": 220
+        },
+        {
+            "id": "c0501e000000006b",
+            "type": "link out",
+            "z": "c0501e0000000010",
+            "name": "config a la consola",
+            "mode": "link",
+            "links": [
+                "c0501e0000000014"
+            ],
+            "x": 700,
+            "y": 260
+        },
+        {
+            "id": "c0501e000000005d",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "texto del ranking",
+            "func": "// Ranking -> texto\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst filas = msg.payload || [];\nconst med = (i) => ['🥇', '🥈', '🥉'][i] || (i + 1) + '.';\nconst titulo = { general: '🏆 <b>Ranking general</b> (victorias)', cazador: '🎯 <b>Mejores cazadores</b>', pajaro: '🐦 <b>Mejores pájaros</b>' }[msg.papel];\nconst lineas = filas.map((f, i) => msg.papel === 'general'\n    ? med(i) + ' ' + esc(f._id) + ' — ' + f.victorias + '/' + f.partidas + ' victorias, ' + f.puntos + ' pts'\n    : med(i) + ' ' + esc(f._id) + ' — <b>' + f.mejor + '</b> pts (' + f.victorias + '/' + f.partidas + ' ganadas)');\nreturn { payload: { chatId: msg.chatId, type: 'message', options: { parse_mode: 'HTML' },\n    content: titulo + '\\n' + (lineas.length ? lineas.join('\\n') : 'Aún no hay partidas.') } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 940,
+            "y": 300,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000005e",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "texto de las partidas",
+            "func": "// Últimas partidas -> texto\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst f = (d) => new Date(d).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });\nconst lineas = (msg.payload || []).map(p => f(p.fecha) + ' · 🎯 ' + esc(p.cazador.nombre) + ' ' + p.cazador.puntos + ' – ' + p.pajaro.puntos + ' ' + esc(p.pajaro.nombre) + ' 🐦 ' +\n    (p.valida === false ? '(parada)' : p.ganador === 'cazador' ? '→ 🎯' : '→ 🐦'));\nreturn { payload: { chatId: msg.chatId, type: 'message', options: { parse_mode: 'HTML' },\n    content: '🕑 <b>Últimas partidas</b>\\n' + (lineas.length ? lineas.join('\\n') : 'Aún no hay partidas.') } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 940,
+            "y": 340,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000006e",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "no autorizado",
+            "func": "// El nodo de configuración del bot tiene una lista de usuarios/chats y este no está\nreturn { payload: { chatId: msg.originalMessage ? msg.originalMessage.chat.id : msg.payload.chatId, type: 'message',\n    content: 'Este bot es privado del grupo II16.' } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 320,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000006f",
+            "type": "telegram receiver",
+            "z": "c0501e0000000010",
+            "name": "Mensajes al bot",
+            "bot": "c0501e000000005b",
+            "saveDataDir": "",
+            "filterCommands": false,
+            "hasinput": false,
+            "inputs": 0,
+            "handleallupdates": false,
+            "handleprocessupdates": false,
+            "x": 170,
+            "y": 260,
+            "wires": [
+                [
+                    "c0501e000000005c",
+                    "c0501e00000000a1"
+                ],
+                [
+                    "c0501e000000006e"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000070",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Probar sin Telegram (sin token): pulsad un inject y mirad la pestaña de depuración",
+            "info": "",
+            "x": 340,
+            "y": 400,
+            "wires": []
+        },
+        {
+            "id": "c0501e0000000071",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/ayuda",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ayuda\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 440,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000072",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/estado",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/estado\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 480,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000073",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/partida",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/partida\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 520,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000074",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/ranking",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ranking\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 560,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000075",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/ranking cazador",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ranking cazador\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 600,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000076",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/ultimas",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/ultimas\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 640,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000077",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/vibrar cazador triple",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/vibrar cazador triple\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 680,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000078",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/partida Iván Miguel 30",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/partida Iván Miguel 30\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 720,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000079",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/placas",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/placas\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 760,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000007a",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "/actualizar",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": "0.1",
+            "topic": "",
+            "payload": "{\"chatId\": 1, \"type\": \"message\", \"content\": \"/actualizar\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 800,
+            "wires": [
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000060",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "respuesta a la orden",
+            "func": "// La consola confirma cada orden con un evento \"orden\" (ok = llegó al mando / se pudo hacer)\nconst e = msg.payload || {};\nif (e.tipo !== 'orden' || e.origen !== 'telegram') return null;\nconst pend = flow.get('tg_pendientes') || {};\nconst p = pend[e.orden];\nif (!p || Date.now() - p.t > 10000) return null;\ndelete pend[e.orden];\nflow.set('tg_pendientes', pend);\nlet t;\nif (e.orden === 'actualizar') t = e.ok ? '🔄 Actualización en marcha: os voy contando.' : '⚠️ No se puede actualizar: ' + (e.valor || 'error') + '.';\nelse if (e.ok) t = e.orden === 'vibrar' ? '📳 Vibración «' + e.valor + '» enviada al ' + e.mando + '.' : '💡 LED del ' + e.mando + ' en «' + e.valor + '».';\nelse t = '❌ El mando ' + e.mando + ' no está conectado (o no respondió).';\nreturn { payload: { chatId: p.chatId, type: 'message', content: t } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 800,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000007b",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Canal de difusión: resultados, récords, consola y mandos desconectados",
+            "info": "",
+            "x": 330,
+            "y": 880,
+            "wires": []
+        },
+        {
+            "id": "c0501e000000007c",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "resultado al canal",
+            "func": "// Resultado (y récords) al canal\nconst canal = flow.get('tg_canal');\nif (!canal) return null;\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst p = msg.partida, r = (msg.payload && msg.payload[0]) || {};\nconst c = p.cazador, j = p.pajaro;\nlet t;\nif (p.valida === false) t = '⏹ Partida parada: 🎯 ' + esc(c.nombre) + ' ' + c.puntos + ' – ' + j.puntos + ' ' + esc(j.nombre) + ' 🐦 (no cuenta)';\nelse {\n    t = (p.ganador === 'cazador' ? '🎯 <b>¡' + esc(c.nombre) + ' caza al pájaro!</b>' : '🐦 <b>¡' + esc(j.nombre) + ' sobrevive!</b>') + '\\n' +\n        '🎯 ' + esc(c.nombre) + ': <b>' + c.puntos + '</b> pts (' + c.impactos + (c.disparos !== undefined ? '/' + c.disparos : '') + ' impactos)\\n' +\n        '🐦 ' + esc(j.nombre) + ': <b>' + j.puntos + '</b> pts (' + j.vidas_restantes + (j.vidas_restantes === 1 ? ' vida, ' : ' vidas, ') + Math.round(j.segundos_vivo) + ' s)';\n    if (r.caz === undefined || c.puntos > r.caz) t += '\\n🏆 <b>¡Nuevo récord de cazador!</b> ' + c.puntos + ' pts';\n    if (r.paj === undefined || j.puntos > r.paj) t += '\\n🏆 <b>¡Nuevo récord de pájaro!</b> ' + j.puntos + ' pts';\n}\nreturn { payload: { chatId: canal, type: 'message', content: t, options: { parse_mode: 'HTML', disable_notification: p.valida === false } } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 940,
+            "y": 920,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000007d",
+            "type": "mongodb4",
+            "z": "c0501e0000000010",
+            "clientNode": "c0501e0000000003",
+            "mode": "collection",
+            "collection": "partidas",
+            "operation": "aggregate",
+            "output": "toArray",
+            "maxTimeMS": "0",
+            "handleDocId": false,
+            "name": "récords anteriores",
+            "x": 700,
+            "y": 920,
+            "wires": [
+                [
+                    "c0501e000000007c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000007e",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "buscar récords",
+            "func": "// Partida nueva: buscar los récords anteriores (sin contar esta) para saber si ha batido alguno\nmsg.partida = msg.payload;\nmsg.payload = [[ { $match: { valida: { $ne: false }, partida_id: { $ne: msg.partida.partida_id } } },\n                 { $group: { _id: null, caz: { $max: '$cazador.puntos' }, paj: { $max: '$pajaro.puntos' } } } ]];\nreturn msg;",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 920,
+            "wires": [
+                [
+                    "c0501e000000007d"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000011",
+            "type": "link in",
+            "z": "c0501e0000000010",
+            "name": "Telegram: partida nueva",
+            "links": [],
+            "x": 175,
+            "y": 920,
+            "wires": [
+                [
+                    "c0501e000000007e"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000062",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "consola al canal",
+            "func": "// Consola conectada / desconectada (solo cuando cambia)\nconst canal = flow.get('tg_canal');\nif (!canal) return null;\nconst c = msg.payload || {};\nreturn { payload: { chatId: canal, type: 'message', content: c.online ? '🟢 La consola ' + (c.consola || '') + ' está en línea (v' + (c.version || '?') + ').'\n                                                              : '🔴 La consola ' + (c.consola || '') + ' se ha desconectado.' } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 960,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000012",
+            "type": "link in",
+            "z": "c0501e0000000010",
+            "name": "Telegram: conexión",
+            "links": [],
+            "x": 175,
+            "y": 960,
+            "wires": [
+                [
+                    "c0501e0000000062"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000061",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "mando desconectado al canal",
+            "func": "// Mando desconectado en mitad de una partida\nconst canal = flow.get('tg_canal');\nconst e = msg.payload || {};\nif (!canal || e.tipo !== 'mando_desconectado') return null;\nconst est = global.get('consola_estado');\nif (!est || (est.fase !== 'jugando' && est.fase !== 'cuenta_atras')) return null;\nreturn { payload: { chatId: canal, type: 'message', content: '⚠️ El mando del ' + (e.mando === 'pajaro' ? 'pájaro' : 'cazador') + ' se ha desconectado durante la partida.' } };",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 1000,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000065",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "pasos de la FOTA",
+            "func": "// Pasos de la FOTA (evento \"fota\" de la consola) -> chat que la pidió y canal\nconst e = msg.payload || {};\nif (e.tipo !== 'fota') return null;\nconst nombre = { consola: 'la consola', cazador: 'el mando del cazador', pajaro: 'el mando del pájaro' }[e.equipo] || '';\nconst Nombre = nombre ? nombre[0].toUpperCase() + nombre.slice(1) : '';\nlet t = null, alCanal = false;\nswitch (e.paso) {\ncase 'comprobando':        t = '🔎 Buscando versiones nuevas' + (e.origen && e.origen !== 'telegram' ? ' (' + e.origen + ')' : '') + '...'; break;\ncase 'al_dia':             t = '✔️ ' + Nombre + ' ya tiene la última versión (v' + e.version + ').'; break;\ncase 'no_conectado':       t = '➖ ' + Nombre + ' no está conectado: no se actualiza.'; break;\ncase 'mando_actualizando': t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '...'; break;\ncase 'mando_ok':           t = '✅ ' + Nombre + ' actualizado a la v' + e.version + '.'; alCanal = true; break;\ncase 'descargando':        t = '⬇️ Actualizando ' + nombre + ': v' + e.version + ' → v' + e.nueva + '. Se reinicia; vuelve en unos segundos.'; break;\ncase 'actualizada':        t = '✅ ' + Nombre + ' actualizada: v' + e.version + ' → v' + e.nueva + '.'; alCanal = true; break;\ncase 'error':              t = '❌ ' + (Nombre ? Nombre + ': ' : 'FOTA: ') + (e.detalle || 'error') + '.'; alCanal = !!nombre; break;\ncase 'fin':                t = '🏁 Actualización terminada: ' + (e.detalle || '') + '.'; break;\n}\nif (!t) return null;\nconst out = [];\nconst c = flow.get('tg_fota_chat');\n// la consola se reinicia en mitad: se deja 10 min para el aviso de \"actualizada\"\nif (c && Date.now() - c.t < 600000) out.push({ payload: { chatId: c.chatId, type: 'message', content: t } });\nconst canal = flow.get('tg_canal');\nif (alCanal && canal) out.push({ payload: { chatId: canal, type: 'message', content: t, options: { disable_notification: true } } });\nreturn [out];",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 450,
+            "y": 840,
+            "wires": [
+                [
+                    "c0501e0000000063"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e0000000013",
+            "type": "link in",
+            "z": "c0501e0000000010",
+            "name": "Telegram: eventos",
+            "links": [],
+            "x": 175,
+            "y": 800,
+            "wires": [
+                [
+                    "c0501e0000000060",
+                    "c0501e0000000061",
+                    "c0501e0000000065"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e000000007f",
+            "type": "debug",
+            "z": "c0501e0000000010",
+            "name": "Lo que se envía a Telegram",
+            "active": true,
+            "tosidebar": true,
+            "console": false,
+            "tostatus": false,
+            "complete": "payload",
+            "targetType": "msg",
+            "statusVal": "",
+            "statusType": "auto",
+            "x": 1420,
+            "y": 600,
+            "wires": []
+        },
+        {
+            "id": "c0501e0000000080",
+            "type": "telegram sender",
+            "z": "c0501e0000000010",
+            "name": "Enviar a Telegram",
+            "bot": "c0501e000000005b",
+            "haserroroutput": false,
+            "outputs": 1,
+            "x": 1420,
+            "y": 560,
+            "wires": [
+                []
+            ]
+        },
+        {
+            "id": "c0501e0000000063",
+            "type": "link in",
+            "z": "c0501e0000000010",
+            "name": "a Telegram",
+            "links": [],
+            "x": 1265,
+            "y": 580,
+            "wires": [
+                [
+                    "c0501e0000000080",
+                    "c0501e000000007f"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000a0",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "🤖 Lenguaje natural con LLM (Groq, API REST): si el mensaje NO empieza por «/», se le pregunta a un LLM que lo TRADUCE a comandos del bot",
+            "info": "El LLM no ejecuta nada ni publica en MQTT. Solo devuelve JSON {\"respuesta\":\"texto\",\"comandos\":[\"/vibrar pajaro triple\"]}.\nCada comando se reinyecta en «Comandos del bot» como si lo hubiera escrito el usuario (mismo chatId): se mantienen la autorización (tg_autorizados), la confirmación de la consola y las respuestas de siempre.\nMemoria: flow context «llm_memoria» = { chatId: [{role,content}...] } con ventana deslizante de 5 interacciones (5 user + 5 assistant). /olvidar la borra.\nLA CLAVE DE GROQ NO ESTÁ EN EL FLUJO: se pone en el nodo «Groq: chat/completions» (Autenticación: bearer).",
+            "x": 420,
+            "y": 1100,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000a1",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "LLM: preparar petición (system + memoria + mensaje)",
+            "func": "// LLM (1/2): prepara la petición a Groq. Entrada: mensaje de Telegram { chatId, type, content }.\n// Los mensajes que empiezan por \"/\" NO pasan por aquí (los trata \"Comandos del bot\" como siempre).\nconst p = msg.payload || {};\nif (p.type && p.type !== 'message') return null;\nlet texto = String(p.content || '').trim();\nif (!texto || texto.startsWith('/')) return null;\nconst chatId = p.chatId;\n\n// --- AJUSTES (editables) ---\nconst MODELO = 'openai/gpt-oss-120b';\nconst MAX_CARACTERES = 500;        // longitud máxima del texto del usuario\nconst VENTANA = 5;                 // interacciones recordadas (5 user + 5 assistant)\nconst TIMEOUT_MS = 15000;          // timeout del http request\nconst SYSTEM = \"Eres el asistente del bot de Telegram de la \\\"Consola Cazador vs. Pájaro\\\", un juego IoT de dos jugadores: una consola (pantalla web) y dos mandos con ESP32. El CAZADOR dispara balas (tiene un cargador de balas) y el PÁJARO esquiva (tiene vidas). Cada partida tiene un nombre de cazador, un nombre de pájaro y una duración entre 15 y 300 segundos; las partidas se guardan y hay un ranking. Los mandos tienen LED de color y motor de vibración.\\n\\nTU TRABAJO: traducir lo que escribe el usuario a UNO O VARIOS comandos del bot (máximo 3) o a una respuesta de texto. Tú NO ejecutas nada ni inventas datos: los comandos los ejecuta el bot y él da los datos reales.\\n\\nCOMANDOS PERMITIDOS (no existe ningún otro):\\n/estado  -> estado de la consola y de la partida (puntos, tiempo, mandos conectados, versiones)\\n/placas  -> las 3 placas: CHIPID, conexión, versión, señal WiFi\\n/ranking -> ranking general; /ranking cazador o /ranking pajaro -> ranking por papel\\n/ultimas -> últimas 5 partidas\\n/partida -> sin argumentos muestra la configuración actual. /partida <cazador> <pajaro> [segundos] CONFIGURA E INICIA una partida (nombres de UNA sola palabra; segundos 15-300, opcional)\\n/iniciar -> inicia la partida con la configuración actual\\n/parar   -> para la partida en curso (no cuenta para el ranking)\\n/vibrar <cazador|pajaro> <corta|doble|larga|triple|suave>\\n/led <cazador|pajaro> <verde|rojo|azul|amarillo|blanco|apagado|auto>   (auto = el LED vuelve a su comportamiento normal; \\\"apagar el led\\\" = apagado)\\n/actualizar -> actualiza el firmware (FOTA)\\n/id -> chatId del usuario\\n/ayuda -> lista de comandos\\n/olvidar -> borra la memoria de la conversación\\nEscribe \\\"pajaro\\\" siempre sin tilde en los comandos.\\n\\nFORMATO DE SALIDA (obligatorio): responde SOLO con un objeto JSON, sin markdown ni texto fuera del JSON:\\n{\\\"respuesta\\\":\\\"texto corto para el usuario\\\",\\\"comandos\\\":[\\\"/comando uno\\\",\\\"/comando dos\\\"]}\\n- \\\"comandos\\\" es una lista (puede ser []), con como máximo 3 comandos, cada uno completo y exacto. \\\"consultas\\\" es opcional (ver más abajo).\\n- Si lanzas comandos de consulta (/estado, /ranking, /ultimas, /placas...) o de acción, el bot ya contesta con el resultado: deja \\\"respuesta\\\" vacía (\\\"\\\") o con una frase muy corta, y NUNCA inventes datos de estado, ranking o partidas.\\n- Si el usuario saluda, charla o pregunta cómo se juega, contesta en \\\"respuesta\\\" con comandos [].\\n- Si falta algún dato imprescindible (por ejemplo los nombres de los jugadores para empezar una partida, o a qué mando se refiere), PREGUNTA en \\\"respuesta\\\" y pon comandos [].\\n- Usa el historial para resolver referencias (\\\"apágalo\\\", \\\"ahora el otro\\\", \\\"otra vez\\\").\\n- Si lo que piden no se puede hacer con estos comandos, dilo amablemente en \\\"respuesta\\\" y sugiere el comando más parecido.\\n- Responde siempre en español, de forma breve y amable.\\n\\nCONSULTAS DE DATOS (API REST de la consola; la puede usar cualquiera, no necesita permiso):\\nPara preguntas concretas sobre partidas, puntuaciones, victorias, precisión, rankings o historial, NO inventes: pide los datos con \\\"consultas\\\" (máximo 3). El bot las ejecuta y luego te dará los datos para que redactes la respuesta. Formato de cada consulta: {\\\"endpoint\\\":\\\"/api/...\\\",\\\"params\\\":{...}}. Solo existen estos endpoints y parámetros:\\n- /api/partidas : partidas guardadas, las más recientes primero (cada una con fecha, ganador \\\"cazador\\\"|\\\"pajaro\\\", motivo, valida, cazador{nombre,puntos,impactos,disparos,precision_pct}, pajaro{nombre,puntos,vidas_restantes,segundos_vivo}, duracion_s). Respuesta: {desde,hasta,jugador,total,partidas:[...]}. params opcionales: \\\"rango\\\" (dia|semana|mes|todo; SI NO PONES NI rango NI fechas, la API usa los últimos 7 días), \\\"desde\\\" y \\\"hasta\\\" (AAAA-MM-DD), \\\"jugador\\\" (nombre; busca en cazador y pájaro, sin distinguir mayúsculas pero SÍ tildes). Para \\\"las últimas partidas\\\" o \\\"la última partida\\\" usa rango \\\"todo\\\" o \\\"mes\\\".\\n- /api/ranking : ranking. param \\\"papel\\\": general (jugador, partidas, victorias, puntos_total) | cazador | pajaro (mejor puntuación en ese papel).\\n- /api/estadisticas : estadísticas agregadas de partidas válidas: partidas_totales, victorias por papel, media/desviación/máximo/mínimo de puntos del cazador y del pájaro y de precision_pct (precisión de disparo del cazador), duracion_media_s. params: \\\"rango\\\" (dia|semana|mes|todo) o \\\"desde\\\"/\\\"hasta\\\". Es global (todos los jugadores): para la precisión de UN jugador usa /api/partidas con \\\"jugador\\\" y calcula con precision_pct de sus partidas como cazador.\\n- /api/log : eventos de la consola (órdenes, avisos), más recientes primero. params: \\\"rango\\\", \\\"limite\\\" (1-50).\\nLas fechas son ISO en UTC. \\\"hoy\\\" = rango \\\"dia\\\".\\nSi usas \\\"consultas\\\", pon \\\"respuesta\\\":null (la redactarás cuando recibas los datos). Para ver tablas completas sigue valiendo /ranking o /ultimas; usa \\\"consultas\\\" cuando la pregunta sea concreta (de un jugador, de un periodo, un cálculo, \\\"quién ha ganado más\\\", \\\"cuándo fue la última\\\"...). El estado EN VIVO de la consola (conexión, partida en curso, mandos) se pide con /estado o /placas, no con consultas.\\nEl JSON de salida puede incluir además el campo opcional \\\"consultas\\\": [{\\\"endpoint\\\":\\\"/api/partidas\\\",\\\"params\\\":{\\\"jugador\\\":\\\"Iván\\\",\\\"rango\\\":\\\"mes\\\"}}]\\nEjemplo: Usuario: ¿cuántas partidas ha ganado Ana esta semana? -> {\\\"respuesta\\\":null,\\\"comandos\\\":[],\\\"consultas\\\":[{\\\"endpoint\\\":\\\"/api/partidas\\\",\\\"params\\\":{\\\"jugador\\\":\\\"Ana\\\",\\\"rango\\\":\\\"semana\\\"}}]}\\n\\nEJEMPLOS:\\nUsuario: ¿cómo va la consola? -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/estado\\\"]}\\nUsuario: haz que vibre el pájaro tres veces -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/vibrar pajaro triple\\\"]}\\nUsuario: pon el led del cazador en rojo -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/led cazador rojo\\\"]}\\nUsuario: quién es el mejor cazador -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/ranking cazador\\\"]}\\nUsuario: empieza una partida de Iván contra Miguel de 45 segundos -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/partida Iván Miguel 45\\\"]}\\nUsuario: empieza una partida -> {\\\"respuesta\\\":\\\"¿Cómo se llaman el cazador y el pájaro, y cuántos segundos quieres que dure?\\\",\\\"comandos\\\":[]}\\nUsuario: apaga los dos leds -> {\\\"respuesta\\\":\\\"\\\",\\\"comandos\\\":[\\\"/led cazador apagado\\\",\\\"/led pajaro apagado\\\"]}\\nUsuario: ¿de qué va el juego? -> {\\\"respuesta\\\":\\\"Es un duelo: el cazador dispara y el pájaro esquiva para sobrevivir. ¡Gana quien más puntos consigue!\\\",\\\"comandos\\\":[]}\";\n// ---------------------------\n\n// \"borra la conversación\" en lenguaje natural = /olvidar (lo resuelve \"Comandos del bot\")\nif (/^(borra|elimina|limpia|olvida|reinicia|resetea)\\S*\\s+(\\S+\\s+)?(la\\s+)?(conversaci[oó]n|chat|memoria|historial)\\b/i.test(texto))\n    return [null, null, { payload: { chatId, type: 'message', content: '/olvidar' } }];\n\nif (texto.length > MAX_CARACTERES) texto = texto.slice(0, MAX_CARACTERES);\n\n// Memoria conversacional: flow context, mapa chatId -> [{role, content}, ...] (ventana deslizante)\nconst memoria = flow.get('llm_memoria') || {};\nconst historial = (memoria[String(chatId)] || []).slice(-2 * VENTANA);\n\nmsg.chatId = chatId;\nmsg.fase = 'traducir';       // 1ª llamada a Groq (la 2ª, con datos, tendrá fase 'final')\nmsg.textoUsuario = texto;\nmsg.requestTimeout = TIMEOUT_MS;\n// La clave NO va aquí: el nodo http request la añade (Autenticación: bearer, guardada como credencial).\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    model: MODELO,\n    temperature: 0.2,\n    stream: false,\n    reasoning_effort: 'low',\n    max_completion_tokens: 1500,\n    response_format: { type: 'json_object' },\n    messages: [{ role: 'system', content: SYSTEM + '\\n\\nFecha y hora actuales: ' + new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) + '.' }, ...historial, { role: 'user', content: texto }]\n};\nnode.status({ fill: 'blue', shape: 'dot', text: 'consultando a Groq (' + historial.length / 2 + ' turnos de memoria)' });\n// salida 1: acción \"escribiendo...\" · salida 2: petición a Groq · salida 3: orden directa a Comandos\nreturn [{ payload: { chatId, type: 'action', content: 'typing' } }, msg, null];",
+            "outputs": 3,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 510,
+            "y": 1180,
+            "wires": [
+                [
+                    "c0501e0000000080"
+                ],
+                [
+                    "c0501e00000000a3"
+                ],
+                [
+                    "c0501e000000005c"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000a2",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Salida 1: «escribiendo...» a Telegram · salida 2: petición a Groq · salida 3: «borra la conversación» -> /olvidar",
+            "info": "",
+            "x": 600,
+            "y": 1130,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000a3",
+            "type": "http request",
+            "z": "c0501e0000000010",
+            "name": "Groq: chat/completions",
+            "method": "POST",
+            "ret": "obj",
+            "paytoqs": "ignore",
+            "url": "https://api.groq.com/openai/v1/chat/completions",
+            "tls": "",
+            "persist": false,
+            "proxy": "",
+            "insecureHTTPParser": false,
+            "authType": "bearer",
+            "senderr": false,
+            "headers": [],
+            "x": 800,
+            "y": 1180,
+            "wires": [
+                [
+                    "c0501e00000000a4"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000a5",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "⚠ pon tu clave de Groq en este nodo (Autenticación: bearer). No se guarda en el flujo exportado.",
+            "info": "Doble clic en «Groq: chat/completions» -> Autenticación: Bearer -> Token = tu API key de https://console.groq.com/keys. Node-RED la guarda cifrada (flows_cred.json) y no sale al exportar.",
+            "x": 780,
+            "y": 1230,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000a4",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "LLM: interpretar respuesta, memoria y comandos",
+            "func": "// LLM (2/2): interpreta la respuesta de Groq (msg.payload = objeto) o el error del nodo catch.\n// Se usa en las dos llamadas: fase 'traducir' (1ª: comandos / texto / consultas) y fase 'final' (2ª: redacta con los datos).\n// Salidas: 1 texto para el usuario · 2 comandos (uno por mensaje; entran en \"Comandos del bot\" como si los hubiera escrito\n// el usuario: misma autorización y confirmaciones) · 3 consultas a la API REST (una por mensaje, con msg.parts para el join)\nconst chatId = msg.chatId;\nif (chatId === undefined) return null;\nconst MAX_COMANDOS = 3, MAX_CONSULTAS = 3, VENTANA = 5;\nconst BASE = 'http://127.0.0.1:1880';\nconst FALLBACK = 'No he podido entenderte ahora mismo; prueba con los comandos, /ayuda';\nconst decir = (t) => ({ payload: { chatId, type: 'message', content: t } });\nconst fallo = (motivo) => {\n    node.warn('LLM: ' + motivo);                                   // se ve en la pestaña de depuración\n    node.status({ fill: 'red', shape: 'ring', text: String(motivo).slice(0, 50) });\n    return [decir(FALLBACK), null, null];\n};\n// LISTA BLANCA de consultas: endpoint -> parámetros permitidos (con su validación). Nada fuera de ella se ejecuta.\nconst RANGOS = ['dia', 'semana', 'mes', 'todo'];\nconst fecha = (v) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(v));\nconst nombre = (v) => /^[\\p{L}\\p{N} ._-]{1,30}$/u.test(String(v));\nconst PERMITIDO = {\n    '/api/partidas':     { desde: fecha, hasta: fecha, rango: v => RANGOS.includes(v), jugador: nombre },\n    '/api/ranking':      { papel: v => ['general', 'cazador', 'pajaro'].includes(v) },\n    '/api/estadisticas': { desde: fecha, hasta: fecha, rango: v => RANGOS.includes(v) },\n    '/api/log':          { rango: v => RANGOS.includes(v), limite: v => /^\\d{1,2}$/.test(String(v)) && +v >= 1 && +v <= 50 }\n};\nconst construirUrl = (c) => {\n    if (!c || typeof c !== 'object') return null;\n    const reglas = PERMITIDO[c.endpoint];\n    if (!reglas) return null;\n    const q = [];\n    for (const [k, v] of Object.entries(c.params || {})) {\n        if (!reglas[k] || !reglas[k](String(v))) return null;     // parámetro no permitido o valor inválido -> consulta descartada\n        q.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n    }\n    if (c.endpoint === '/api/partidas') q.push('formato=json');\n    return BASE + c.endpoint + (q.length ? '?' + q.join('&') : '');\n};\nconst guardar = (respuesta, comandos) => {      // memoria: user + assistant (JSON), ventana deslizante de 5 interacciones\n    const memoria = flow.get('llm_memoria') || {};\n    const h = (memoria[String(chatId)] || []).concat([\n        { role: 'user', content: msg.textoUsuario },\n        { role: 'assistant', content: JSON.stringify({ respuesta, comandos }) }]);\n    memoria[String(chatId)] = h.slice(-2 * VENTANA);\n    flow.set('llm_memoria', memoria);\n};\n\nif (msg.error) return fallo('error de red/timeout: ' + (msg.error.message || msg.error));\nif (msg.statusCode !== 200) {\n    const e = msg.payload && msg.payload.error;\n    return fallo('API HTTP ' + msg.statusCode + (e && e.message ? ' - ' + e.message : ''));\n}\nconst contenido = msg.payload && msg.payload.choices && msg.payload.choices[0] && msg.payload.choices[0].message\n    ? msg.payload.choices[0].message.content : '';\nif (!contenido || !String(contenido).trim()) return fallo('respuesta vacía');\n\n// Parseo tolerante: JSON directo, o dentro de ```json ... ``` o con texto alrededor\nlet j = null;\nconst bruto = String(contenido).trim();\nconst intentos = [bruto, bruto.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, ''),\n                  bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1)];\nfor (const t of intentos) { try { j = JSON.parse(t); if (j && typeof j === 'object') break; } catch (e) { j = null; } }\nif (!j || Array.isArray(j)) return fallo('JSON inválido: ' + bruto.slice(0, 80));\nconst respuesta = typeof j.respuesta === 'string' ? j.respuesta.trim() : '';\n\n// ---- 2ª llamada: respuesta redactada con los datos de la API\nif (msg.fase === 'final') {\n    if (!respuesta) return fallo('respuesta final vacía');\n    guardar(respuesta, msg.comandosPrevios || []);\n    node.status({ fill: 'green', shape: 'dot', text: 'respuesta con datos' });\n    return [decir(respuesta), null, null];\n}\n\n// ---- 1ª llamada: comandos / texto / consultas\nlet comandos = Array.isArray(j.comandos) ? j.comandos : [];\ncomandos = comandos.map(c => String(c).trim()).filter(c => /^\\/[a-z]/i.test(c) && c.length <= 120).slice(0, MAX_COMANDOS);\nconst urls = (Array.isArray(j.consultas) ? j.consultas : []).slice(0, MAX_CONSULTAS)\n    .map(c => ({ c, url: construirUrl(c) })).filter(x => x.url);\nconst salidaCmd = comandos.map(c => ({ payload: { chatId, type: 'message', content: c } }));\n\nif (urls.length) {\n    // no se guarda en memoria todavía: se guardará la respuesta final\n    const id = RED.util.generateId();\n    const consultas = urls.map((x, i) => ({\n        chatId, textoUsuario: msg.textoUsuario, comandosPrevios: comandos, fase: 'datos',\n        url: x.url, consulta: x.c.endpoint + ' ' + JSON.stringify(x.c.params || {}),\n        payload: null, requestTimeout: 10000,\n        parts: { id, index: i, count: urls.length, type: 'array' }\n    }));\n    node.warn('LLM consultas: ' + urls.map(x => x.url).join(' | '));      // registro de lo que se consulta\n    node.status({ fill: 'blue', shape: 'dot', text: urls.length + ' consulta(s) a la API' });\n    return [respuesta ? decir(respuesta) : null, salidaCmd.length ? salidaCmd : null, consultas];\n}\n\nif (Array.isArray(j.consultas) && j.consultas.length) node.warn('LLM: consulta descartada por la lista blanca: ' + JSON.stringify(j.consultas).slice(0, 300));\nguardar(respuesta, comandos);\nnode.status({ fill: 'green', shape: 'dot', text: (comandos.join(' ; ') || 'solo texto').slice(0, 50) });\nconst salida1 = respuesta ? decir(respuesta) : (comandos.length ? null : decir('No he entendido bien; ¿puedes decirlo de otra forma? También puedes usar /ayuda.'));\nreturn [salida1, salidaCmd.length ? salidaCmd : null, null];",
+            "outputs": 3,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 1080,
+            "y": 1180,
+            "wires": [
+                [
+                    "c0501e0000000080",
+                    "c0501e000000007f"
+                ],
+                [
+                    "c0501e000000005c"
+                ],
+                [
+                    "c0501e00000000b0"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000a6",
+            "type": "catch",
+            "z": "c0501e0000000010",
+            "name": "error del http request (timeout, red)",
+            "scope": [
+                "c0501e00000000a3"
+            ],
+            "uncaught": false,
+            "x": 790,
+            "y": 1290,
+            "wires": [
+                [
+                    "c0501e00000000a4"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000a7",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Robustez: timeout 15 s, error HTTP, respuesta vacía o JSON inválido -> «No he podido entenderte ahora mismo...» + aviso en depuración. Máx. 3 comandos y 500 caracteres.",
+            "info": "",
+            "x": 900,
+            "y": 1340,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000a8",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Probar el LLM sin Telegram (chatId autorizado). Orden: 1, 2, 3 y 4 (el 4 prueba la memoria: «apágalo» = el LED del cazador)",
+            "info": "",
+            "x": 440,
+            "y": 1400,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000a9",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "¿cómo va la consola?",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cómo va la consola?\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1440,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000aa",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "haz que vibre el pájaro tres veces",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"haz que vibre el pájaro tres veces\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1480,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000ab",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "pon el led del cazador en rojo",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"pon el led del cazador en rojo\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1520,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000ac",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "y ahora apágalo (memoria)",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"y ahora apágalo\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1560,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000ad",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "borra la conversación",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"borra la conversación\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1600,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b0",
+            "type": "http request",
+            "z": "c0501e0000000010",
+            "name": "API REST propia (GET, lista blanca)",
+            "method": "GET",
+            "ret": "obj",
+            "paytoqs": "ignore",
+            "url": "",
+            "tls": "",
+            "persist": false,
+            "proxy": "",
+            "insecureHTTPParser": false,
+            "authType": "",
+            "senderr": false,
+            "headers": [],
+            "x": 1380,
+            "y": 1180,
+            "wires": [
+                [
+                    "c0501e00000000b1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b1",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "LLM: recortar datos de la consulta",
+            "func": "// Resultado de UNA consulta a la API (o su error). Lo recorta para no mandar a Groq más de lo necesario.\nconst MAX_FILAS = 20, MAX_CHARS = 6000;\nlet recortado = false;\nconst recorta = (x, d) => {\n    if (Array.isArray(x)) { if (x.length > MAX_FILAS) recortado = true; return x.slice(0, MAX_FILAS).map(v => recorta(v, d + 1)); }\n    if (x && typeof x === 'object' && d < 4) { const o = {}; for (const k of Object.keys(x)) o[k] = recorta(x[k], d + 1); return o; }\n    return x;\n};\nlet r;\nif (msg.error) r = { consulta: msg.consulta, ok: false, error: String(msg.error.message || msg.error).slice(0, 100) };\nelse if (msg.statusCode !== 200) r = { consulta: msg.consulta, ok: false, error: 'HTTP ' + msg.statusCode + (msg.payload && msg.payload.error ? ' - ' + String(msg.payload.error).slice(0, 120) : '') };\nelse {\n    let bruto = msg.payload;\n    if (bruto && Array.isArray(bruto.partidas)) {        // solo los campos útiles de cada partida\n        const c = (x) => x ? { nombre: x.nombre, puntos: x.puntos, impactos: x.impactos, disparos: x.disparos, precision_pct: x.precision_pct, vidas_restantes: x.vidas_restantes, segundos_vivo: x.segundos_vivo } : x;\n        bruto = Object.assign({}, bruto, { partidas: bruto.partidas.map(q => ({ fecha: q.fecha, ganador: q.ganador, motivo: q.motivo, valida: q.valida, duracion_s: q.duracion_s, cazador: c(q.cazador), pajaro: c(q.pajaro) })) });\n    }\n    if (bruto && Array.isArray(bruto.eventos)) bruto = Object.assign({}, bruto, { eventos: bruto.eventos.map(e => ({ fecha: e.fecha, tipo: e.tipo, datos: e.datos })) });\n    let datos = recorta(bruto, 0);\n    let s = JSON.stringify(datos);\n    if (s.length > MAX_CHARS) { recortado = true; datos = s.slice(0, MAX_CHARS) + '...'; }\n    r = { consulta: msg.consulta, ok: true, recortado, datos };\n}\nmsg.payload = r;\nreturn msg;",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 1380,
+            "y": 1240,
+            "wires": [
+                [
+                    "c0501e00000000b2"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b2",
+            "type": "join",
+            "z": "c0501e0000000010",
+            "name": "juntar consultas",
+            "mode": "auto",
+            "build": "object",
+            "property": "payload",
+            "propertyType": "msg",
+            "key": "topic",
+            "joiner": "\\n",
+            "joinerType": "str",
+            "accumulate": false,
+            "timeout": "",
+            "count": "",
+            "reduceRight": false,
+            "reduceExp": "",
+            "reduceInit": "",
+            "reduceInitType": "",
+            "reduceFixup": "",
+            "x": 1380,
+            "y": 1300,
+            "wires": [
+                [
+                    "c0501e00000000b3"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b3",
+            "type": "function",
+            "z": "c0501e0000000010",
+            "name": "LLM: preparar 2ª llamada (pregunta + datos)",
+            "func": "// LLM: 2ª llamada a Groq. Entrada: array con los resultados de las consultas (nodo join).\n// Pide una respuesta corta en español basada SOLO en esos datos. Vuelve al mismo nodo \"Groq\" (misma credencial) con fase 'final'.\nconst SYSTEM2 = \"Eres el asistente del bot de Telegram de la \\\"Consola Cazador vs. Pájaro\\\" (juego IoT de dos jugadores: el cazador dispara y el pájaro esquiva). Te paso la pregunta del usuario y los DATOS reales (JSON) que ha devuelto la API de la consola. Contesta en español, de forma breve (2-5 líneas, puedes usar algún emoji), basándote SOLO en esos datos. Si no hay datos, están vacíos o no bastan para contestar, dilo claramente; no inventes nada. Haz bien los cálculos (sumas, medias, conteos) y, si los datos vienen recortados (recortado:true), avisa de que solo has visto parte. Cuenta y suma con cuidado: fíjate en cuántas partidas hay realmente. Si una consulta tiene ok:false, di que no has podido consultarla. Salida: SOLO un objeto JSON {\\\"respuesta\\\":\\\"texto\\\"}, sin markdown.\";\nconst resultados = Array.isArray(msg.payload) ? msg.payload : [msg.payload];\nmsg.fase = 'final';\nmsg.requestTimeout = 15000;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    model: 'openai/gpt-oss-120b', temperature: 0.2, stream: false, reasoning_effort: 'low', max_completion_tokens: 1500,\n    response_format: { type: 'json_object' },\n    messages: [\n        { role: 'system', content: SYSTEM2 + '\\n\\nFecha y hora actuales: ' + new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) + '.' },\n        { role: 'user', content: 'Pregunta del usuario: ' + msg.textoUsuario + '\\n\\nDatos (JSON):\\n' + JSON.stringify(resultados) }]\n};\ndelete msg.url; delete msg.parts;\nnode.status({ fill: 'blue', shape: 'dot', text: 'redactando respuesta con ' + resultados.length + ' consulta(s)' });\nreturn msg;",
+            "outputs": 1,
+            "timeout": 0,
+            "noerr": 0,
+            "initialize": "",
+            "finalize": "",
+            "libs": [],
+            "x": 1380,
+            "y": 1360,
+            "wires": [
+                [
+                    "c0501e00000000a3"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b4",
+            "type": "catch",
+            "z": "c0501e0000000010",
+            "name": "error de la consulta a la API",
+            "scope": [
+                "c0501e00000000b0"
+            ],
+            "uncaught": false,
+            "x": 1130,
+            "y": 1240,
+            "wires": [
+                [
+                    "c0501e00000000b1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000b5",
+            "type": "comment",
+            "z": "c0501e0000000010",
+            "name": "Modo «consulta + respuesta»: si el LLM pide «consultas», se hacen GET a NUESTRA API (127.0.0.1:1880/api/...) solo si endpoint y parámetros están en la lista blanca; los datos se recortan (20 filas) y una 2ª llamada a Groq redacta la respuesta usando SOLO esos datos.",
+            "info": "Cualquiera puede hacer consultas de datos (no cambian nada); los comandos de control siguen exigiendo autorización. La 2ª llamada vuelve al mismo nodo Groq (misma clave) con msg.fase = 'final'.",
+            "x": 1100,
+            "y": 1130,
+            "wires": []
+        },
+        {
+            "id": "c0501e00000000be",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "¿puntuación de Iván últimas partidas?",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cuál es la puntuación de Iván en las últimas partidas?\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1640,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        },
+        {
+            "id": "c0501e00000000bf",
+            "type": "inject",
+            "z": "c0501e0000000010",
+            "name": "¿cuándo fue la última partida y quién ganó?",
+            "props": [
+                {
+                    "p": "payload"
+                }
+            ],
+            "repeat": "",
+            "crontab": "",
+            "once": false,
+            "onceDelay": 0.1,
+            "topic": "",
+            "payload": "{\"chatId\": 6466485501, \"type\": \"message\", \"content\": \"¿cuándo fue la última partida y quién ganó?\"}",
+            "payloadType": "json",
+            "x": 170,
+            "y": 1680,
+            "wires": [
+                [
+                    "c0501e00000000a1"
+                ]
+            ]
+        }
+    ]
+}

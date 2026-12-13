@@ -14,12 +14,15 @@
 // ============================================================================
 #pragma once
 #include <Arduino.h>
+#include "rtos.h"
 
 namespace Nodos {
   void iniciar(void (*publicarEvento)(const char *tipo, const char *extra));
   void alConectarMQTT();                  // volver a publicar conexion y datos de todos
   // Topic GRUPO/<nodo>/<tipo> que no es de "juego". true si era para una de nuestras placas
   bool alMensaje(const char *nodo, const char *tipo, const char *txt, unsigned int len);
-  void bucle(uint32_t ahora, const char *fase);
+  // Desde loop(): "ev" son los bits del EventGroup (EV_DATOS_*, EV_VIGILAR_NODOS) puestos por los temporizadores de nodos.cpp
+  void bucle(uint32_t ahora, const char *fase, EventBits_t ev);
+  uint32_t periodoDatosS(uint8_t i);      // "envia" actual de la placa i (0 consola, 1 cazador, 2 pájaro)
   const char *idMando(uint8_t id);        // "" si ese mando no se ha visto nunca
 }

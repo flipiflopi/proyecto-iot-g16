@@ -17,6 +17,7 @@
 // ============================================================================
 #pragma once
 #include <Arduino.h>
+#include "rtos.h"
 
 namespace Fota {
   // publicar(json_sin_llaves): la consola lo envía como evento "fota" por MQTT
@@ -24,7 +25,8 @@ namespace Fota {
   // Pide una actualización. Devuelve nullptr si se acepta, o el motivo si no
   // ("partida en marcha", "ya hay una en marcha", "sin FOTA_URL").
   const char *pedir(const char *origen, bool mandos, bool jugando);
-  void bucle(bool jugando, bool mqttOk);    // desde loop()
+  // Desde loop(). "ev" = bits del EventGroup: EV_FOTA_PERIODICA lo pone el temporizador de FOTA_PERIODO_MIN
+  void bucle(bool jugando, bool mqttOk, EventBits_t ev);
   bool ocupada();
   const char *paso();                       // para el estado: "inactiva", "mandos", "consola"...
 }

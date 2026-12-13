@@ -2,6 +2,7 @@
 #include "config.h"
 #include "mandos.h"
 #include "red.h"
+#include "rtos.h"
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -11,10 +12,22 @@ namespace {
   void (*eventoFn)(const char *, const char *) = nullptr;
 
   uint32_t envia[3];                      // periodo de "datos" de cada placa (s)
-  uint32_t tDatos[3];                     // último envío
+  bool     datosYa[3];                    // true = publicar los datos en cuanto se pueda (al arrancar, al cambiar "envia", al volver un mando)
+  TimerHandle_t tmrDatos[3];              // temporizador periódico de "datos" de cada placa (periodo = envia[i] s)
+  TimerHandle_t tmrVigilar = nullptr;     // temporizador que revisa la conexión de los mandos
   char     idPub[3][24];                  // id con el que se publicó la conexión
   bool     onlinePub[3];
   bool     republicar = false;
+
+  // Callbacks de los temporizadores: se ejecutan en la tarea "Tmr Svc". NO publican nada
+  // (MQTT bloquearía esa tarea): solo avisan a loop() con un bit del EventGroup.
+  void cbDatos(TimerHandle_t t) { Rtos::avisar(EV_DATOS_CONSOLA << (uint8_t)(uintptr_t)pvTimerGetTimerID(t)); }
+  void cbVigilar(TimerHandle_t) { Rtos::avisar(EV_VIGILAR_NODOS); }
+
+  // Cambia el periodo de "datos" de la placa i y reinicia su temporizador (se llama desde loop(), no desde una ISR)
+  void periodoDatos(uint8_t i) {
+    if (tmrDatos[i]) xTimerChangePeriod(tmrDatos[i], pdMS_TO_TICKS(envia[i] * 1000UL), pdMS_TO_TICKS(10));
+  }
 
   void chipId(const uint8_t *mac, char *b) { snprintf(b, 24, "esp32c3-%02X%02X%02X", mac[3], mac[4], mac[5]); }
 
@@ -103,12 +116,22 @@ namespace Nodos {
     for (uint8_t i = 0; i < 3; i++) {
       char k[4] = {'e', char('0' + i), 0};
       envia[i] = p.getUInt(k, DATOS_PERIODO_S);
-      tDatos[i] = 0;
+      datosYa[i] = true;                  // primera publicación en cuanto haya MQTT
       idPub[i][0] = 0;
       onlinePub[i] = false;
     }
     p.end();
+
+    // Temporizadores software (auto-recarga): uno por placa para "datos" y uno para vigilar la conexión de los mandos
+    for (uint8_t i = 0; i < 3; i++) {
+      tmrDatos[i] = xTimerCreate("datos", pdMS_TO_TICKS(envia[i] * 1000UL), pdTRUE, (void *)(uintptr_t)i, cbDatos);
+      if (tmrDatos[i]) xTimerStart(tmrDatos[i], 0);
+    }
+    tmrVigilar = xTimerCreate("nodos", pdMS_TO_TICKS(NODOS_VIGILAR_MS), pdTRUE, nullptr, cbVigilar);
+    if (tmrVigilar) xTimerStart(tmrVigilar, 0);
   }
+
+  uint32_t periodoDatosS(uint8_t i) { return i < 3 ? envia[i] : 0; }
 
   void alConectarMQTT() { republicar = true; }
 
@@ -129,7 +152,8 @@ namespace Nodos {
         if (!(dest & (1 << i))) continue;
         envia[i] = e;
         guardarEnvia(i);
-        tDatos[i] = 0;                    // publicar ya los datos con el periodo nuevo
+        datosYa[i] = true;                // publicar ya los datos con el periodo nuevo
+        periodoDatos(i);                  // xTimerChangePeriod: el temporizador arranca de nuevo con el periodo nuevo
         Serial.printf("[NODOS] %s (%s): datos cada %d s\n", i == 0 ? Red::idConsola() : idPub[i], TIPO[i], e);
       }
       snprintf(extra, sizeof(extra), "\"nodo\":\"%s\",\"envia\":%d", nodo, e);
@@ -150,11 +174,13 @@ namespace Nodos {
     return true;
   }
 
-  void bucle(uint32_t ahora, const char *fase) {
+  // "ev" = bits del EventGroup que han despertado a loop() (los activan los temporizadores)
+  void bucle(uint32_t ahora, const char *fase, EventBits_t ev) {
     if (!Red::mqttOk()) return;
 
-    // Conexión de los mandos (en su nombre): cambia de id, se pierde o vuelve
-    for (uint8_t i = 1; i <= 2; i++) {
+    // Conexión de los mandos (en su nombre): cambia de id, se pierde o vuelve.
+    // Solo cuando lo pide el temporizador (cada NODOS_VIGILAR_MS) o al (re)conectar MQTT.
+    for (uint8_t i = 1; (republicar || (ev & EV_VIGILAR_NODOS)) && i <= 2; i++) {
       InfoMando m;
       if (!Mandos::info(i, m)) continue;  // nunca visto
       char chip[24];
@@ -171,15 +197,16 @@ namespace Nodos {
         onlinePub[i] = online;
         publicarConexionMando(i, chip, online);
         Serial.printf("[NODOS] %s (%s) %s\n", chip, TIPO[i], online ? "online" : "OFFLINE");
-        if (online) tDatos[i] = 0;
+        if (online) datosYa[i] = true;
       }
     }
 
-    // Datos periódicos (la consola siempre; los mandos solo si están conectados)
+    // Datos periódicos (la consola siempre; los mandos solo si están conectados).
+    // Se publican cuando el temporizador de esa placa avisa (bit EV_DATOS_*) o si hay una petición "ya".
     for (uint8_t i = 0; i < 3; i++) {
       if (i > 0 && !onlinePub[i]) continue;
-      if (republicar || tDatos[i] == 0 || ahora - tDatos[i] >= envia[i] * 1000UL) {
-        tDatos[i] = ahora ? ahora : 1;
+      if (republicar || datosYa[i] || (ev & (EV_DATOS_CONSOLA << i))) {
+        datosYa[i] = false;
         publicarDatos(i, ahora, fase);
       }
     }
