@@ -155,9 +155,9 @@ Se probó antes sin placas con `simulador_consola.py --fota 2` (solo Node-RED/Te
 ## Etapa 10 — Soportes de los mandos 🟡 (diseño hecho, falta imprimir y montar)
 📁 Carpeta y guía: [etapa10-soportes-de-los-mandos/GUIA.md](etapa10-soportes-de-los-mandos/GUIA.md)
 Ver la sección [Soportes de los mandos](#soportes-de-los-mandos) más abajo.
-- ✅ Elegir opción: **impresión 3D**, dos mandos iguales tipo «barra» (10/12)
-- ⬜ Medir el powerbank, la placa y los módulos MPU6050 (las medidas `[MEDIR]` del diseño son estimadas)
-- ✅ Diseñar los soportes: OpenSCAD + STL en [`mando/`](etapa10-soportes-de-los-mandos/mando/README.md)
+- ✅ Elegir opción: **impresión 3D**, un único mando en U («pinza») para los dos jugadores (13/12)
+- ⬜ Medir la placa y los módulos MPU6050 (parámetros a comprobar en el README del mando)
+- ✅ Diseñar los soportes: CadQuery + STL en [`mando/`](etapa10-soportes-de-los-mandos/mando/README.md)
 - ⬜ Imprimir, montar y cablear; comprobar acceso al USB, al botón y que el LED se ve
 - ✅ `.stl` en `mando/stl/` y en [FICHEROS.md](etapa12-memoria-y-defensa/FICHEROS.md)
 
