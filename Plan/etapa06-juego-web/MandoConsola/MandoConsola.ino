@@ -411,16 +411,20 @@ EstadoFota actualizarFirmware() {
   seguro.setInsecure();
   WiFiClient &cliente = https ? (WiFiClient &)seguro : normal;
 
-  // ¿Qué versión hay en el servidor?
+  // ¿Qué versión hay en el servidor? Hasta 3 intentos: recién conectado, con la señal
+  // floja, la primera petición a veces no llega (13/12: el cazador falló así a -72 dBm).
   HTTPClient http;
   http.setTimeout(5000);
   int32_t v = -1;
-  if (http.begin(cliente, String(FOTA_URL) + "/" + equipo + ".txt") && http.GET() == HTTP_CODE_OK) {
-    String t = http.getString();
-    t.trim();
-    if (t.length() && isDigit(t[0])) v = t.toInt();
+  for (int intento = 1; intento <= 3 && v < 0; intento++) {
+    if (intento > 1) { Serial.printf("[FOTA] Reintento %d...\n", intento); delay(1000); }
+    if (http.begin(cliente, String(FOTA_URL) + "/" + equipo + ".txt") && http.GET() == HTTP_CODE_OK) {
+      String t = http.getString();
+      t.trim();
+      if (t.length() && isDigit(t[0])) v = t.toInt();
+    }
+    http.end();
   }
-  http.end();
   Serial.printf("[FOTA] Versión en el servidor: %ld (tengo la %d)\n", (long)v, FW_MANDO);
   if (v < 0)        { WiFi.disconnect(); return FOTA_FALLO; }
   if (v <= FW_MANDO) { WiFi.disconnect(); return FOTA_AL_DIA; }

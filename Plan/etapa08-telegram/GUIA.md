@@ -1,6 +1,6 @@
 # Etapa 8 — Telegram
 
-> **Estado:** bot y canal reales creados y funcionando (10/12/2026) en el Node-RED online de David. Falta probarlo con la consola en placa.
+> **Estado: ✅ probado con las 3 placas (13/12/2026)**: consultas, `/vibrar`, `/led`, `/partida` con el resultado en el canal, avisos de conexión y `/actualizar`. El bot tiene que ser **administrador** del canal (si no, Telegram responde `403 … not a member of the channel chat`).
 
 ## Montado el 10/12/2026
 | Qué | Dónde |
@@ -76,5 +76,5 @@ Probado así el 9/12/2026: todos los comandos responden, `/partida` cambia la co
 
 ## Pendiente
 - [x] Crear el bot y el canal reales (10/12/2026).
-- [ ] Probar con la consola en placa (vibración/LED de verdad): bloque F de la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md).
+- [x] Probar con la consola en placa (vibración/LED de verdad): bloque F de la [etapa 11](../etapa11-integracion-y-robustez/GUIA.md) (13/12/2026).
 - [x] `/actualizar` y versión de cada placa en `/estado` (etapa 9).
