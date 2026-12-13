@@ -42,7 +42,7 @@ const uint32_t PERIODO_DERIVA_MS    = 30000;// informe de deriva cada 30 s
 const int16_t OFFSETS_IMU[3][6] = {       // acel X, Y, Z, giro X, Y, Z
   {     0,     0,    0,  0,  0,  0 },     // 0 = sin calibrar
   { -1054, -1939, 3384, 79, 27, 34 },     // 1 = IMU "C" del cazador: la de la CORREA NEGRA (calibrada 2026-12-03)
-  { -1082, -5503, 2814, 15, -52, 23 },     // 2 = IMU "P" del pájaro (calibrada 2026-12-10)
+  { -1138, -5513, 2814,  8, -48, 28 },     // 2 = IMU "P" del pájaro (recalibrada soldada, 2026-12-13)
 };
 
 // Signos según cómo vaya montada la IMU en el mando (cambiarlos si un eje va al revés)

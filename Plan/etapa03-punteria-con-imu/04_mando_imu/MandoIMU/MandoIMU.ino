@@ -55,7 +55,7 @@ const uint8_t  BRILLO_LED       = 25;      // 0-255
 const int16_t OFFSETS_IMU[3][6] = {
   {     0,     0,    0,  0,  0,  0 },   // (sin uso)
   { -1054, -1939, 3384, 79, 27, 34 },   // 1 = IMU "C" del cazador: la de la CORREA NEGRA (calibrada 2026-12-03)
-  { -1082, -5503, 2814, 15, -52, 23 },   // 2 = IMU "P" del pájaro (calibrada 2026-12-10)
+  { -1138, -5513, 2814,  8, -48, 28 },   // 2 = IMU "P" del pájaro (recalibrada soldada, 2026-12-13)
 };
 
 // Signos según el montaje de la IMU en el mando (ajustar en la etapa 10 si un eje va al revés)
