@@ -139,6 +139,30 @@ El prompt de la 1ª llamada pasa de ~1850 a ~1000 tokens, y la 2ª llamada de 12
 
 **Para saber cuánto queda:** la cabecera `x-ratelimit-remaining-tokens` de cada respuesta, y `x-ratelimit-reset-tokens` indica cuándo se rellena. Si el plan sigue corto, bajar `VENTANA` (memoria) o `MAX_FILAS` del nodo de recorte.
 
+## Datos exactos
+
+**Problema:** el bot daba datos falsos. A «¿qué puntuación ha tenido Iván en su última partida?» contestó «900 puntos como pájaro» (Iván siempre ha jugado de cazador, hizo 0 puntos; los 900 eran de su rival Alex), y a «¿y en su última como cazador?» contestó 467 puntos (es su *mejor* partida, no la última). **Causa:** el nodo «recortar datos» mandaba las partidas como arrays sin nombres de columna más un resumen de «mejores», y el LLM confundía columnas, el papel del jugador y «mejor» con «última».
+
+**Solución:** Node-RED calcula los datos y el LLM solo los lee.
+
+- Con `jugador`, cada partida llega ordenada de más reciente a más antigua, como objeto con claves explícitas: `n` (1 = la más reciente), `fecha` (hora de España), `papel_del_jugador`, `puntos_del_jugador`, `resultado_del_jugador` (ganó/perdió/no válida), `rival`, `puntos_rival` y, según el papel, `impactos`/`disparos` o `vidas_restantes`. Los nombres se comparan sin tildes ni mayúsculas.
+- El `resumen` trae ya calculado: total, partidas y victorias por papel, `ultima_como_cazador`, `ultima_como_pajaro` y `mejor_puntuacion_como_*` (con la etiqueta «mejor»). Si nunca jugó con ese papel, lo dice el propio dato.
+- Sin jugador, las filas son objetos `{n, fecha, ganador, cazador, pts_cazador, pajaro, pts_pajaro, valida}`. Máximo 15 filas (8 con jugador, para ahorrar tokens).
+- La 2ª llamada usa solo esos datos: última = `n:1`, anterior = `n:2`, «última como X» = campo del resumen, y «mejor» nunca es «última».
+- Ni la 1ª ni la 2ª llamada deben usar markdown; además el nodo «interpretar respuesta» quita `**`, `__`, `` ` `` y `#` y convierte los bloques de código en texto plano antes de enviar a Telegram.
+- El prompt de la 1ª llamada limita el bot a temas del juego: ante algo ajeno («¿qué es un bucle for?») responde en una frase y sugiere /ayuda (saludos y gracias sí se contestan).
+
+**Pruebas** (llamadas reales a Groq, memoria encadenada; tokens = 1ª + 2ª llamada):
+
+| Pregunta | Respuesta | Tokens |
+|---|---|---|
+| «que puntuacion ha tenido ivan en su ultima partida?» | Iván jugó como cazador y obtuvo 0 puntos | 1141 + 1341 |
+| «y en la anterior a esa?» | cazador, 2026-12-12 18:26, 49 puntos, perdió contra alex (800) | 1220 + 1419 |
+| «y en su ultima como cazador?» | 2026-12-12 21:13, perdió con 0 puntos contra alex (900) | 1292 + 1363 |
+| «cuantas partidas ha ganado alex» | 5 partidas (todas como pájaro) | 1129 + 1296 |
+| «y como cazador?» | Alex no ha jugado como cazador | 1191 + 1318 |
+| «que es un bucle for?» | «Solo te ayudo con la consola Cazador vs. Pájaro; prueba /ayuda.» | 1229 |
+
 ## Para la memoria
 
 Hemos añadido al bot de Telegram un modo de lenguaje natural usando un LLM (`openai/gpt-oss-120b`) a través de la API REST de Groq, llamada con un nodo `http request`. El LLM no controla nada directamente: solo traduce la frase a uno o varios comandos del bot (o a una respuesta o consulta) en un JSON estricto, y esos comandos se reinyectan por el mismo camino que los escritos a mano, por lo que se conservan la autorización por chatId y la confirmación de la consola. Para preguntas sobre datos se usa un patrón de dos pasos: el LLM pide consultas a nuestra propia API REST (con lista blanca de endpoints y parámetros) y una segunda llamada redacta la respuesta usando solo esos datos, sin inventar. Cada chat tiene memoria conversacional en el flow context con una ventana deslizante de 5 interacciones, y `/olvidar` la borra. La clave de Groq se guarda como credencial cifrada del nodo (no aparece en los flujos exportados ni en el repositorio) y los fallos (timeout, error de API, JSON inválido) producen un mensaje amable y un aviso en depuración.
