@@ -18,9 +18,9 @@ El juego se ve en el navegador de cualquier PC o móvil de la misma WiFi.
 ```
 Todo en la misma WiFi de 2,4 GHz (hotspot del móvil o router propio). Detalle y motivos: [Plan/ARQUITECTURA.md](Plan/ARQUITECTURA.md).
 
-## Estado (12/12/2026)
+## Estado (13/12/2026)
 Todo el software está hecho. El 12/12 se probó en casa con **las 3 placas reales**: partidas completas con cazador y pájaro (0 paquetes perdidos), vibraciones, guardado en MongoDB y **FOTA de las 3 placas por WiFi**.
-Falta: Telegram con las placas, las pruebas de robustez y la defensa: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
+El 13/12, **Telegram con las placas** (también `/actualizar`). Falta: las pruebas de robustez y la defensa: **[hoja de pruebas de la etapa 11](Plan/etapa11-integracion-y-robustez/GUIA.md)**.
 
 | Etapa | Estado |
 |---|---|
@@ -31,10 +31,10 @@ Falta: Telegram con las placas, las pruebas de robustez y la defensa: **[hoja de
 | 5 · [Topics de cada placa](Plan/etapa05-base-pasarela/GUIA.md) | ✅ código · ✅ probado en placa (estado y online/offline de las 3 placas, 12/12) |
 | 6 · [Juego y web en la consola](Plan/etapa06-juego-web/GUIA.md) ([reglas](Plan/etapa06-juego-web/REGLAS.md)) | ✅ código · ✅ probado con los dos mandos (partidas completas y vibraciones, 12/12) |
 | 7 · [MongoDB y dashboards](Plan/etapa07-base-de-datos/GUIA.md) | ✅ código · ✅ probado con la consola real (partidas guardadas el 10/12 y el 12/12) |
-| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ bot [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) y canal [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16) · ⬜ prueba con las placas (falta el token en el Node-RED de prueba) |
+| 8 · [Telegram](Plan/etapa08-telegram/GUIA.md) | ✅ bot [`@cazador_pajaro_bot`](https://t.me/cazador_pajaro_bot) y canal [`@cazador_pajaro_ii16`](https://t.me/cazador_pajaro_ii16) · ✅ probado con las 3 placas (13/12) |
 | 9 · [FOTA](Plan/etapa09-fota/GUIA.md) | ✅ código · ✅ probado en placa (consola v2→v3 y mandos v1→v3; error controlado sin servidor, 12/12) |
 | 10 · [Soportes de los mandos](Plan/etapa10-soportes-de-los-mandos/GUIA.md) | ✅ diseño 3D (OpenSCAD + STL) · ⬜ imprimir y montar |
-| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 10/12: consola + cazador + Node-RED/MongoDB · 12/12: las 3 placas, vibraciones y FOTA · ⬜ robustez y Telegram |
+| 11 · [Integración y robustez](Plan/etapa11-integracion-y-robustez/GUIA.md) | 🟡 10/12: consola + cazador + Node-RED/MongoDB · 12-13/12: las 3 placas, vibraciones, FOTA y Telegram · ⬜ robustez (G) y demo (I) |
 | 12 · [Memoria y defensa](Plan/etapa12-memoria-y-defensa/GUIA.md) | 🟡 [memoria](Plan/etapa12-memoria-y-defensa/MEMORIA.md), [manual](Plan/etapa12-memoria-y-defensa/MANUAL-USUARIO.md) y presentación en borrador; faltan los datos con placas |
 
 Plan completo: [Plan/Plan.md](Plan/Plan.md) · Contrato MQTT y protocolo ESP-NOW: [Plan/CONTRATO-MQTT.md](Plan/CONTRATO-MQTT.md)

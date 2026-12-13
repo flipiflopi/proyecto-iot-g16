@@ -1,6 +1,6 @@
 # Etapa 11 — Integración y robustez
 
-> **Estado: en pruebas 🟡.** 10/12/2026: primera sesión con la consola real y el mando del cazador: partidas guardadas en MongoDB con el broker de la universidad ([resultados](#resultados)). Faltan el pájaro, E, F, G y H.
+> **Estado: en pruebas 🟡.** 10/12/2026: primera sesión con la consola real y el mando del cazador. 12-13/12/2026: las 3 placas en casa: partidas con los dos mandos, vibraciones, **FOTA (H)** y **Telegram (F)** superados ([resultados](#resultados)). Faltan G (robustez) e I.
 > Esta guía es la **hoja de pruebas del día de las placas**: en orden, con lo que hay que ver en cada paso y dónde apuntarlo.
 > Lo que se apunte aquí va a la memoria (apartados 6.2 y 6.4 de [MEMORIA.md](../etapa12-memoria-y-defensa/MEMORIA.md)).
 
@@ -83,10 +83,10 @@ En MQTT Explorer, `II16/#`:
 - [ ] Publicar `II16/<CHIPID del cazador>/orden` `{"orden":"vibrar","patron":"triple"}` → vibra.
 
 ## F · Telegram (etapa 8)
-- [ ] `/estado` y `/placas` muestran las 3 placas con su versión.
-- [ ] `/partida Ana Luis 30` configura y empieza; al acabar, el resultado llega al **canal**.
-- [ ] `/vibrar cazador triple` y `/led pajaro rojo` funcionan en los mandos de verdad.
-- [ ] Desenchufar la consola → el canal avisa «consola desconectada» (tarda lo que el LWT, ~20 s); al volver, «en línea».
+- [x] `/estado` y `/placas` muestran las 3 placas con su versión.
+- [x] `/partida Ana Luis 30` configura y empieza; al acabar, el resultado llega al **canal**.
+- [x] `/vibrar cazador triple` y `/led pajaro rojo` funcionan en los mandos de verdad.
+- [x] Desenchufar la consola → el canal avisa «consola desconectada» (tarda lo que el LWT, ~20 s); al volver, «en línea».
 
 ## G · Pruebas de fallo (robustez)
 Para cada una: haced el fallo **durante una partida** (salvo que diga otra cosa), mirad qué pasa y apuntadlo en la tabla de abajo.
@@ -108,8 +108,8 @@ Seguid [«Probarlo en las placas» de la etapa 9](../etapa09-fota/GUIA.md#probar
 2. Cambiad algo visible (p. ej. un color del LED) y `python preparar_version.py 2` en `Plan/etapa09-fota/servidor/`.
 3. `python -m http.server 8000` en `servidor/`.
 4. `/actualizar` (o BOOT de la consola 2 s, o `u`): mandos en **blanco** → se reinician → luego la consola. `/estado` = v2 en las tres.
-- [ ] Apuntad cuánto tarda cada placa.
-- [ ] Fallos: servidor parado, partida en marcha → avisa y se sigue jugando con la versión que había.
+- [x] Apuntad cuánto tarda cada placa (12/12: consola ~20 s, cada mando ~22-25 s).
+- [x] Fallos: servidor parado → `0 actualizados, 3 errores` y las placas siguen con su versión. (Con partida en marcha: sin probar.)
 
 ## I · Varias partidas seguidas, autonomía y vídeo
 - [ ] **5 partidas seguidas** sin reiniciar nada (alternando papeles). Todas en el ranking.
@@ -222,11 +222,28 @@ Consola y mando del cazador con su monitor serie. Completa las tablas de arriba:
 8. **La IMU no se recupera si se suelta en marcha** (G6): el mando solo la prepara al arrancar. Pendiente: que la vuelva a iniciar sola si pasa ~1 s sin lecturas.
 9. **Al recargar, la mira se descoloca.** La recarga pide apuntar al suelo (`pitch < -60°`, 1 s). Cerca de la vertical los ángulos de Euler se vuelven inestables (el yaw salta) y, al volver, la mira quedaba desviada a un lado; manteniendo el gatillo 2 s se recentra. Pendiente: bajar el ángulo de recarga (p. ej. -45°) y/o recentrar el yaw al terminar la recarga, y explicarlo en el manual de usuario.
 
+### 12-13/12/2026 — las 3 placas en casa (router `ALFIL_PISOS`, Node-RED en Docker en el PC de Iván)
+| Prueba | Resultado | Notas |
+|---|---|---|
+| C · consola + 2 mandos | ✅ | Partidas completas, 3150 paquetes por mando y **0 perdidos**; resultados guardados en MongoDB |
+| Pájaro: ejes y recentrado | ✅ | Ejes de inclinación cambiados (estaban cruzados); turbo mantenido 2 s = recentrar y **el pájaro vuelve al centro** |
+| Vibraciones | ✅ | Pulsos de 120-500 ms, golpe a tope al arrancar los suaves y prioridades (el «te apuntan» ya no corta el impacto) |
+| H · FOTA | ✅ | BOOT/`u`: consola v2→v3 (~20 s) y mandos v1→v3 (~22-25 s). Por Telegram (`/actualizar`): mandos v3→v4. Servidor parado: `0 actualizados, 3 errores` y todo sigue igual |
+| F · Telegram con las placas | ✅ | `/estado`, `/placas`, `/vibrar`, `/led`, `/partida` (resultado en el canal), aviso de consola desconectada / en línea y `/actualizar` contando cada paso |
+
+**Problemas y soluciones:**
+10. **«Esperando datos de la consola» / «Sin conexión»** en la web: la consola conectaba a 8,5 dBm y el router apenas la oía (ping al 100 % perdido). **Solución:** sube a 15 dBm tras conectar (`TX_POTENCIA_CONECTADO` en `config.h`), y a la web se mandan 25 fotogramas/s en vez de 50 (`WEB_CADA_N`). Tras subir el firmware hay que desenchufar y enchufar la placa.
+11. **La FOTA de los mandos fallaba** (`fallo la descarga en el mando`): el mismo problema, a 8,5 dBm. **Solución:** el mando también sube a 15 dBm al conectarse para la FOTA. Ese arreglo hay que subirlo una vez por cable (la versión vieja no puede descargarlo).
+12. **Un `/actualizar` falló en el cazador** (WiFi bien a -72 dBm, pero la primera petición no llegó al servidor); al repetirlo fue bien. **Solución:** el mando reintenta 3 veces leer la versión.
+13. **El bot no publicaba en el canal:** `403 Forbidden: bot is not a member of the channel chat`. Hay que añadir `@cazador_pajaro_bot` como **administrador** del canal con permiso para publicar.
+14. **Respuestas dobles del bot** («no tienes permiso» + la respuesta buena): el bot estaba en dos Node-RED con el mismo token. Solo uno a la vez.
+15. **El pájaro se quedó colgado una vez con el motor vibrando** (sin salida por serie; un reset lo arregló). No se repitió con el registro puesto; si vuelve a pasar, mirar la alimentación del módulo de vibración (mejor a 5V que a 3V3).
+16. Al arrancar, la consola solo comprueba **su** versión; los mandos se actualizan con BOOT 2 s, `u`, `/actualizar` o la comprobación periódica. Por cable siempre quedan en v1.
+
 ### Siguiente sesión
-- Mando del pájaro: calibrar la IMU P (bloque A) y jugar con los dos mandos (C).
-- Bloques E (topics de placa), F (Telegram), G y H (FOTA, con la `FOTA_URL` bien puesta).
-- 5 partidas seguidas, autonomía y vídeo de la demo (I).
-- Placas: recuperación automática de la IMU (problema 8) y recarga sin descolocar la mira (problema 9).
+- Bloque G (robustez) y 5 partidas seguidas, autonomía y vídeo de la demo (I).
+- Recalibrar la IMU P cuando esté todo soldado (offsets provisionales).
+- Cazador: `WHO_AM_I = 0x00` a ratos (se recupera solo): repasar las soldaduras de SDA/SCL.
 
 ## Terminada cuando
 Varias partidas seguidas sin fallos, las partidas en MongoDB y el sistema se recupera solo de los fallos probados (G1-G6).
